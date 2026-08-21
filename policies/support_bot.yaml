@@ -1,0 +1,40 @@
+service_id: sahayak
+service_name: Sahayak SupportBot
+endpoint: /api/v1/copilot
+declared_purpose: CUSTOMER_SUPPORT
+dpdpa_section_mapping: Section_8_Security_Safeguards
+downstream: https://api.openai.com/v1/chat/completions
+lineage:
+  - client
+  - proxy
+  - sahayak
+  - llm
+
+data_minimization:
+  allowed_fields:
+    - ticket_id
+    - message
+    - purpose
+    - customer_name
+  restricted_fields:
+    - email_address
+  blocked_fields:
+    - aadhaar_number
+    - aadhaar
+    - pan_number
+    - pan
+    - biometric_data
+    - face_embedding
+    - phone_number
+    - upi_id
+    - bank_account
+
+retention_policy:
+  max_retention_days: 14
+  auto_delete_on_expiry: true
+
+outbound_allowlist:
+  - sahayak.novabharat.internal
+  - novabharat.internal
+
+shadow_ai: true
