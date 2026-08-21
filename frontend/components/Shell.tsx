@@ -61,7 +61,8 @@ function TopBar() {
               href={n.href}
               className={clsx(
                 "px-3 py-1 font-mono text-[11px] tracking-[0.18em]",
-                active ? "border border-teal/50 bg-teal/10 text-teal" : "text-mute hover:text-ice"
+                n.href === "/demo" && !active && "border border-teal/25 text-teal/80",
+                active ? "border border-teal/50 bg-teal/10 text-teal" : n.href === "/demo" ? "" : "text-mute hover:text-ice"
               )}
             >
               {n.label}

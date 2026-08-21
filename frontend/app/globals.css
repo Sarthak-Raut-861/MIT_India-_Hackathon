@@ -21,16 +21,19 @@
   box-sizing: border-box;
 }
 
-html,
-body {
-  height: 100%;
+html {
+  min-height: 100%;
   background: var(--bg);
   color: var(--text);
 }
 
 body {
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 body::before {
@@ -158,18 +161,38 @@ body::after {
   pointer-events: none;
 }
 
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 245, 212, 0.45) rgba(5, 7, 11, 0.6);
 }
 
-::-webkit-scrollbar-thumb {
-  background: rgba(0, 245, 212, 0.22);
-  border-radius: 8px;
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
 }
 
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: rgba(5, 7, 11, 0.7);
+  border-left: 1px solid rgba(0, 245, 212, 0.1);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 245, 212, 0.35);
+  border-radius: 4px;
+  border: 1px solid rgba(0, 245, 212, 0.25);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 245, 212, 0.7);
+  box-shadow: 0 0 10px rgba(0, 245, 212, 0.5);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: rgba(0, 245, 212, 0.95);
+}
+
+::-webkit-scrollbar-corner {
+  background: rgba(5, 7, 11, 0.7);
 }
 
 .react-flow__attribution {
