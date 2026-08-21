@@ -24,11 +24,11 @@ export default function ConsentPage() {
   }
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-12 gap-3">
+    <div className="grid min-h-full grid-cols-12 gap-3 pb-8">
       <HudPanel
         kicker="Data principal rights"
         title="End-user consent portal"
-        className="col-span-8 overflow-auto"
+        className="col-span-12 lg:col-span-8"
       >
         <p className="mb-4 max-w-3xl text-[12px] leading-relaxed text-mute">
           DPDPA Section 6: consent must be withdrawable as easily as it was given. Flip marketing off
@@ -74,7 +74,7 @@ export default function ConsentPage() {
           ))}
         </div>
       </HudPanel>
-      <HudPanel kicker="Section 6" title="Why this screen exists" className="col-span-4">
+      <HudPanel kicker="Section 6" title="Why this screen exists" className="col-span-12 lg:col-span-4">
         <div className="space-y-3 text-[12px] leading-relaxed text-ice/90">
           <p>
             Most “privacy portals” are brochureware. This one is wired into Policy-as-Code: a revoked

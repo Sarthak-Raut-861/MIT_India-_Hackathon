@@ -22,9 +22,9 @@ function InspectorInner() {
   const violations = events.filter((e) => e.kind === "violation");
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-12 gap-3">
-      <HudPanel kicker="Incidents" title="Inspector queue" className="col-span-3 h-full overflow-hidden">
-        <div className="max-h-[calc(100vh-160px)] space-y-1 overflow-auto">
+    <div className="grid min-h-full grid-cols-12 gap-3 pb-8">
+      <HudPanel kicker="Incidents" title="Inspector queue" className="col-span-12 lg:col-span-3">
+        <div className="space-y-1">
           {violations.length === 0 && (
             <div className="text-[12px] text-mute">No violations. Inject a chaos scenario from MACRO.</div>
           )}
@@ -50,7 +50,7 @@ function InspectorInner() {
         </div>
       </HudPanel>
 
-      <div className="col-span-5 flex min-h-0 flex-col gap-3 overflow-auto">
+      <div className="col-span-12 lg:col-span-5 flex flex-col gap-3">
         <HudPanel
           kicker="Closed loop"
           title={selected ? `${selected.id} · ${selected.stage.toUpperCase()}` : "Select an incident"}
@@ -132,7 +132,7 @@ function InspectorInner() {
         </HudPanel>
       </div>
 
-      <div className="col-span-4 flex min-h-0 flex-col gap-3 overflow-auto">
+      <div className="col-span-12 lg:col-span-4 flex flex-col gap-3">
         <HudPanel kicker="Statute" title="DPDPA mapping">
           <div className="space-y-2">
             {(selected?.dpdpa || []).map((d) => (

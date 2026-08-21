@@ -48,11 +48,11 @@ export default function RemediationPage() {
   }
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-12 gap-3">
+    <div className="grid min-h-full grid-cols-12 gap-3 pb-8">
       <HudPanel
         kicker="Remediation bay"
         title={selected ? selected.id : "No incident selected"}
-        className="col-span-4"
+        className="col-span-12 lg:col-span-4"
         crimson={selected?.status === "open"}
       >
         {selected ? (
@@ -73,7 +73,7 @@ export default function RemediationPage() {
         )}
       </HudPanel>
 
-      <HudPanel kicker="Actions" title="Closed-loop controls" className="col-span-4">
+      <HudPanel kicker="Actions" title="Closed-loop controls" className="col-span-12 lg:col-span-4">
         <div className="grid grid-cols-2 gap-2">
           <Action
             label={autoheal ? "Auto-Heal armed" : "Arm Auto-Heal"}
@@ -103,7 +103,7 @@ export default function RemediationPage() {
         </pre>
       </HudPanel>
 
-      <HudPanel kicker="KMS" title="Per-principal AES-256-GCM" className="col-span-4">
+      <HudPanel kicker="KMS" title="Per-principal AES-256-GCM" className="col-span-12 lg:col-span-4">
         <div className="space-y-2">
           {principals.map((p) => (
             <div key={p.id} className="flex items-center justify-between border border-teal/10 px-2 py-2">
@@ -134,7 +134,7 @@ export default function RemediationPage() {
         </p>
       </HudPanel>
 
-      <HudPanel kicker="GitHub bot" title="1-click producer fix" className="col-span-7 min-h-0">
+      <HudPanel kicker="GitHub bot" title="1-click producer fix" className="col-span-12 lg:col-span-7 min-h-0">
         {pr ? (
           <div className="space-y-2">
             <div className="text-[13px] font-medium">{String(pr.title || "")}</div>
@@ -150,7 +150,7 @@ export default function RemediationPage() {
         )}
       </HudPanel>
 
-      <HudPanel kicker="Latency SLA" title="Why the fast path stays under 2 ms" className="col-span-5">
+      <HudPanel kicker="Latency SLA" title="Why the fast path stays under 2 ms" className="col-span-12 lg:col-span-5">
         <ul className="space-y-2 text-[12px] leading-relaxed text-ice/90">
           <li>— Zero I/O: no database, no disk, no LLM on the intercept path.</li>
           <li>— Verhoeff is an O(1) table lookup on interned tuples.</li>
