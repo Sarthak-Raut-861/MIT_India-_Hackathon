@@ -43,6 +43,7 @@ class Holding:
     ts: str = field(default_factory=_iso)
     user_alert: str = ""
     soc_alert: str = ""
+    source: str = "SEED"  # SEED | LIVE
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -76,6 +77,8 @@ class HoldingsLedger:
             existing.needed = holding.needed
             existing.user_alert = holding.user_alert or existing.user_alert
             existing.soc_alert = holding.soc_alert or existing.soc_alert
+            if holding.source == "LIVE":
+                existing.source = "LIVE"
             return existing
         if not holding.id:
             holding.id = _hid()
@@ -97,6 +100,7 @@ class HoldingsLedger:
         autohealed: bool = False,
         user_alert: str = "",
         soc_alert: str = "",
+        source: str = "LIVE",
     ) -> Holding:
         if raw:
             self.remember_raw(finding.sha256, raw)
@@ -119,6 +123,7 @@ class HoldingsLedger:
             incident_id=incident_id,
             user_alert=user_alert,
             soc_alert=soc_alert,
+            source=source,
         )
         return self.upsert(h)
 
@@ -136,7 +141,7 @@ class HoldingsLedger:
             rows = [r for r in rows if not r.needed]
         if status:
             rows = [r for r in rows if r.status == status]
-        rows.sort(key=lambda r: (not r.needed, r.status != "PENDING_MASK", r.ts), reverse=True)
+        rows.sort(key=lambda r: (0 if r.source == "LIVE" else 1, r.ts), reverse=True)
         return rows
 
     def summary(self) -> dict[str, Any]:

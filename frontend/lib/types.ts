@@ -146,6 +146,23 @@ export type Holding = {
   ts: string;
   user_alert: string;
   soc_alert: string;
+  source?: string;
+};
+
+export type AccessLog = {
+  ts: string;
+  incident_id: string;
+  live: boolean;
+  service: string;
+  endpoint: string;
+  principal_id: string;
+  kind: string;
+  status: string;
+  healed: boolean;
+  pii: string[];
+  display: string[];
+  payload: unknown;
+  message: string;
 };
 
 export type SweepSummary = {

@@ -10,6 +10,7 @@ import {
 } from "react";
 import { api } from "./api";
 import type {
+  AccessLog,
   Holding,
   Incident,
   Lineage,
@@ -41,6 +42,7 @@ type Sentinel = {
   holdings: Holding[];
   sweepSummary: SweepSummary | null;
   principalAlerts: PrincipalAlert[];
+  accessLogs: AccessLog[];
   maskAll: (principalId?: string | null) => Promise<Record<string, unknown>>;
   verifySweep: () => Promise<Record<string, unknown>>;
 };
@@ -78,6 +80,7 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
   const [holdings, setHoldings] = useState<Holding[]>([]);
   const [sweepSummary, setSweepSummary] = useState<SweepSummary | null>(null);
   const [principalAlerts, setPrincipalAlerts] = useState<PrincipalAlert[]>([]);
+  const [accessLogs, setAccessLogs] = useState<AccessLog[]>([]);
 
   const refresh = useCallback(async () => {
     const [p, e, l, s, sc, pr, ah, sw] = await Promise.all([
@@ -88,7 +91,7 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
       api<{ scenarios: Scenario[] }>("/api/chaos/scenarios"),
       api<{ principals: Principal[] }>("/api/principals"),
       api<{ enabled: boolean }>("/api/autoheal"),
-      api<{ summary: SweepSummary; holdings: Holding[]; alerts: PrincipalAlert[] }>("/api/sweep"),
+      api<{ summary: SweepSummary; holdings: Holding[]; alerts: PrincipalAlert[]; access_logs?: AccessLog[] }>("/api/sweep"),
     ]);
     setPosture(p);
     setEvents(e.events);
@@ -100,6 +103,7 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
     setSweepSummary(sw.summary);
     setHoldings(sw.holdings);
     setPrincipalAlerts(sw.alerts || []);
+    setAccessLogs(sw.access_logs || []);
   }, []);
 
   useEffect(() => {
@@ -115,6 +119,7 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
         if (data.sweep?.summary) setSweepSummary(data.sweep.summary);
         if (data.sweep?.holdings) setHoldings(data.sweep.holdings);
         if (data.sweep?.alerts) setPrincipalAlerts(data.sweep.alerts);
+        if (data.sweep?.access_logs) setAccessLogs(data.sweep.access_logs);
         setConnected(true);
       } catch {
         /* ignore */
@@ -156,6 +161,15 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
         if (data.summary) setSweepSummary(data.summary);
         if (data.holdings) setHoldings(data.holdings);
         if (data.alerts) setPrincipalAlerts(data.alerts);
+        if (data.access_logs) setAccessLogs(data.access_logs);
+      } catch {
+        /* ignore */
+      }
+    });
+    es.addEventListener("access_log", (ev) => {
+      try {
+        const line = JSON.parse((ev as MessageEvent).data) as AccessLog;
+        setAccessLogs((prev) => [line, ...prev.filter((x) => x.incident_id !== line.incident_id)].slice(0, 40));
       } catch {
         /* ignore */
       }
@@ -179,7 +193,15 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
       api<{ events: Incident[] }>("/api/events?limit=40")
         .then((r) => setEvents(r.events))
         .catch(() => undefined);
-    }, 5000);
+      api<{ holdings: Holding[]; alerts: PrincipalAlert[]; access_logs?: AccessLog[]; summary: SweepSummary }>("/api/sweep")
+        .then((sw) => {
+          setSweepSummary(sw.summary);
+          setHoldings(sw.holdings);
+          setPrincipalAlerts(sw.alerts || []);
+          if (sw.access_logs) setAccessLogs(sw.access_logs);
+        })
+        .catch(() => undefined);
+    }, 4000);
     return () => {
       es.close();
       clearInterval(poll);
@@ -261,6 +283,7 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
       holdings,
       sweepSummary,
       principalAlerts,
+      accessLogs,
       maskAll,
       verifySweep,
     }),
@@ -283,6 +306,7 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
       holdings,
       sweepSummary,
       principalAlerts,
+      accessLogs,
       maskAll,
       verifySweep,
     ]

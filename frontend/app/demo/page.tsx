@@ -205,6 +205,7 @@ export default function LiveDemoPage() {
           fields,
           principal_id: "DP-PRIYA-0042",
           submit: true,
+          payload: values,
         }),
       });
       const gate = r.gate || r;
@@ -379,9 +380,14 @@ export default function LiveDemoPage() {
               <div className="kicker text-gold">Command Center / SOC</div>
               <p className="mt-1 text-[12px] leading-relaxed">{(outcome || live)?.soc_summary}</p>
               {outcome?.incident && (
-                <Link href={`/inspector?id=${outcome.incident.id}`} className="mt-2 inline-block text-[11px] text-teal">
-                  Open incident {outcome.incident.id} →
-                </Link>
+                <div className="mt-2 flex flex-col gap-1">
+                  <Link href={`/inspector?id=${outcome.incident.id}`} className="text-[11px] text-teal">
+                    Open incident {outcome.incident.id} →
+                  </Link>
+                  <Link href="/sweep" className="text-[11px] text-teal">
+                    See LIVE row + access log on Sweep →
+                  </Link>
+                </div>
               )}
             </div>
           </div>

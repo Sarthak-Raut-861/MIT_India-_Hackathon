@@ -38,6 +38,7 @@ export function EventTicker() {
                 {critical ? `${e.risk?.tier} ${e.risk?.score}` : "ALLOW"}
               </span>
               <span className="w-16 text-right font-mono text-[10px] text-mute">{us(e.latency_us)}</span>
+              {e.scenario === "live_form" && <span className="text-[9px] tracking-wider text-teal">LIVE</span>}
               {e.autohealed && <span className="text-[9px] tracking-wider text-teal">HEALED</span>}
             </button>
           );

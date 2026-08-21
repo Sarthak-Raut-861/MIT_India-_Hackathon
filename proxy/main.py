@@ -85,6 +85,7 @@ class GateBody(BaseModel):
     fields: list[str]
     principal_id: str | None = None
     submit: bool = False
+    payload: dict[str, Any] | None = None
 
 
 class MaskBody(BaseModel):

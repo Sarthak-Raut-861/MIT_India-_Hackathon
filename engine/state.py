@@ -108,6 +108,7 @@ class SentinelRuntime:
         self.chat: list[dict[str, str]] = []
         self.principal_alerts: deque[dict[str, Any]] = deque(maxlen=40)
         self.holdings = HoldingsLedger()
+        self.access_logs: deque[dict[str, Any]] = deque(maxlen=120)
         self.started_at = utcnow()
         self._seq = 0
         self._bg_task: asyncio.Task | None = None
@@ -404,6 +405,7 @@ class SentinelRuntime:
                 autohealed=autoheal_hit and f.pii_type in HEAL_TYPES,
                 user_alert=gv.user_alert if gv else "",
                 soc_alert=gv.soc_alert if gv else "",
+                source="LIVE" if (req.get("scenario") in {"need_gate_submit", "live_form"} or req.get("live")) else "SCAN",
             )
             if not needed and principal_id:
                 alert = {
@@ -425,6 +427,9 @@ class SentinelRuntime:
 
         if kind == "violation":
             self.graph.touch(lineage, inc.id, critical=risk.score >= 76)
+        live_form = bool(req.get("live") or req.get("scenario") in {"need_gate_submit", "live_form"})
+        if live_form or (emit and kind == "violation"):
+            self._write_access_log(inc, live=live_form)
         self._remember(inc, persist=persist, emit=emit)
         self._push_history()
         raw_by_hash.clear()
@@ -625,11 +630,36 @@ class SentinelRuntime:
         self.chat = self.chat[-24:]
         return result
 
+    def _write_access_log(self, inc: Incident, live: bool = False) -> None:
+        line = {
+            "ts": inc.ts,
+            "incident_id": inc.id,
+            "live": live,
+            "service": inc.service_name,
+            "endpoint": inc.endpoint,
+            "principal_id": inc.principal_id,
+            "kind": inc.kind,
+            "status": inc.status,
+            "healed": inc.autohealed,
+            "pii": [f.pii_type for f in inc.findings],
+            "display": [f.display for f in inc.findings],
+            "payload": inc.payload_redacted,
+            "message": (
+                f"{'LIVE FORM' if live else 'TRAFFIC'} {inc.method} {inc.service_name} {inc.endpoint} "
+                f"principal={inc.principal_id or '-'} "
+                f"pii={','.join(f.pii_type for f in inc.findings) or 'none'} "
+                f"{'HEALED' if inc.autohealed else inc.status.upper()}"
+            ),
+        }
+        self.access_logs.appendleft(line)
+        self.bus.publish_nowait("access_log", line)
+
     def sweep_snapshot(self) -> dict[str, Any]:
         return {
             "summary": self.holdings.summary(),
             "holdings": [h.to_dict() for h in self.holdings.list()],
             "alerts": list(self.principal_alerts)[:20],
+            "access_logs": list(self.access_logs)[:40],
         }
 
     def gate_check(self, service_id: str, fields: list[str], principal_id: str | None = None) -> dict[str, Any]:
@@ -663,40 +693,61 @@ class SentinelRuntime:
             "blocked_fields": list(((policy or {}).get("data_minimization") or {}).get("blocked_fields") or []),
         }
 
-    def gate_submit(self, service_id: str, fields: list[str], principal_id: str) -> dict[str, Any]:
-        """Principal ignored the warning and tried to submit — run the real inspect path."""
+    def gate_submit(
+        self,
+        service_id: str,
+        fields: list[str],
+        principal_id: str,
+        values: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Live form submit — inspect the bytes the user actually typed."""
         p = next((x for x in PRINCIPALS if x["id"] == principal_id), PRINCIPALS[0])
         catalog = next((s for s in SITE_CATALOG if s["id"] == service_id), SITE_CATALOG[0])
-        payload: dict[str, Any] = {"purpose": catalog["purpose"], "customer_name": p["name"]}
-        mapping = {
+        payload: dict[str, Any] = {"purpose": catalog["purpose"]}
+        fallback = {
             "aadhaar_number": p.get("aadhaar_fmt") or p.get("aadhaar"),
             "pan_number": p.get("pan"),
             "phone_number": p.get("phone"),
             "email_address": p.get("email"),
             "upi_id": p.get("upi"),
+            "customer_name": p.get("name"),
             "delivery_address": f"{p.get('city')}, India",
             "face_embedding": "0.01,0.02,0.03",
             "message": f"help with account {p['name']}",
             "ticket_id": "SUP-GATE",
         }
+        typed = {str(k): v for k, v in (values or {}).items() if v not in (None, "", False)}
         for f in fields:
-            if f in mapping:
-                payload[f] = mapping[f]
-            elif f not in payload:
-                payload[f] = True
+            if f in typed:
+                payload[f] = typed[f]
+            elif f in fallback:
+                payload[f] = fallback[f]
+        for k, v in typed.items():
+            payload.setdefault(k, v)
+        if "customer_name" not in payload:
+            payload["customer_name"] = p["name"]
+        dest = f"postgres://novabharat.internal/{service_id}"
+        if service_id == "sahayak":
+            dest = "https://api.openai.com/v1/chat/completions"
         req = {
-            "scenario": "need_gate_submit",
+            "scenario": "live_form",
+            "live": True,
             "service_id": service_id,
             "endpoint": (self._policy_for(service_id, "") or {}).get("endpoint") or "/api/v1/form",
             "method": "POST",
             "declared_purpose": catalog["purpose"],
             "observed_purpose": catalog["purpose"],
-            "destination": f"postgres://novabharat.internal/{service_id}",
+            "destination": dest,
             "principal_id": principal_id,
             "payload": payload,
         }
         inc = self.inspect(req)
-        return {"incident": inc.to_dict(), "gate": inc.gate, "principal_alert": inc.principal_alert}
+        return {
+            "incident": inc.to_dict(),
+            "gate": inc.gate,
+            "principal_alert": inc.principal_alert,
+            "access_log": list(self.access_logs)[0] if self.access_logs else None,
+        }
 
     def mask_all(self, principal_id: str | None = None) -> dict[str, Any]:
         result = self.holdings.mask_all(self.fpe.encrypt_generic, principal_id)
@@ -718,6 +769,7 @@ class SentinelRuntime:
         self.latency_samples.clear()
         self.chat.clear()
         self.principal_alerts.clear()
+        self.access_logs.clear()
         self.holdings = HoldingsLedger()
         self.graph = LineageGraph()
         self.kms = KeyManagementService()
