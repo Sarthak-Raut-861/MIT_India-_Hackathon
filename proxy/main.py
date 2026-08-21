@@ -20,6 +20,7 @@ from engine.state import get_runtime, init_runtime
 from proxy.middleware import inspect_request
 
 ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
 
 
 @asynccontextmanager
