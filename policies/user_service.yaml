@@ -1,0 +1,40 @@
+service_id: nivaas
+service_name: Nivaas UserService
+endpoint: /api/v1/users
+declared_purpose: ACCOUNT_MANAGEMENT
+dpdpa_section_mapping: Section_6_Purpose_Limitation
+downstream: postgres://novabharat.internal/nivaas
+lineage:
+  - client
+  - proxy
+  - nivaas
+  - pg
+
+data_minimization:
+  allowed_fields:
+    - customer_name
+    - email_address
+    - phone_number
+    - city
+    - purpose
+    - user_id
+    - marketing_opt_in
+  restricted_fields:
+    - date_of_birth
+  blocked_fields:
+    - aadhaar_number
+    - aadhaar
+    - pan_number
+    - pan
+    - biometric_data
+    - face_embedding
+    - upi_id
+    - vpa
+
+retention_policy:
+  max_retention_days: 30
+  auto_delete_on_expiry: true
+
+outbound_allowlist:
+  - novabharat.internal
+  - nivaas.novabharat.internal

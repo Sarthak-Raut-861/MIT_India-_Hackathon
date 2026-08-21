@@ -1,0 +1,35 @@
+service_id: paysetu_kyc
+service_name: PaySetu KYCService
+endpoint: /api/v1/kyc
+declared_purpose: KYC_VERIFICATION
+dpdpa_section_mapping: Section_6_Consent_And_Purpose
+downstream: postgres://novabharat.internal/kyc
+lineage:
+  - client
+  - proxy
+  - paysetu_kyc
+  - pg
+  - s3
+
+data_minimization:
+  allowed_fields:
+    - customer_name
+    - aadhaar_number
+    - pan_number
+    - phone_number
+    - purpose
+    - kyc_reference
+    - principal_id
+  restricted_fields:
+    - selfie_hash
+  blocked_fields:
+    - marketing_segment
+    - advertising_id
+
+retention_policy:
+  max_retention_days: 180
+  auto_delete_on_expiry: true
+
+outbound_allowlist:
+  - novabharat.internal
+  - kyc.novabharat.internal
