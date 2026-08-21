@@ -20,11 +20,11 @@ export default function MacroPage() {
   const { posture, autoheal } = useSentinel();
   const hist = posture?.history || [];
   return (
-    <div className="grid h-full min-h-0 grid-cols-12 grid-rows-[auto_1fr_200px] gap-3">
+    <div className="grid min-h-full grid-cols-12 gap-3 pb-8">
       <HudPanel
         kicker="Privacy posture"
         title="Command metric"
-        className="col-span-3 row-span-2"
+        className="col-span-12 lg:col-span-3"
         right={
           <span className="kicker" style={{ color: autoheal ? "#00f5d4" : "#ff2d55" }}>
             {autoheal ? "SHIELD ARMED" : "SHIELD COLD"}
@@ -55,7 +55,7 @@ export default function MacroPage() {
       <HudPanel
         kicker="Data lineage"
         title="NovaBharat production graph"
-        className="col-span-6 row-span-2"
+        className="col-span-12 lg:col-span-6"
         crimson={(posture?.open_incidents || 0) > 0}
       >
         <div className="scanbar" />
@@ -67,7 +67,7 @@ export default function MacroPage() {
       <HudPanel
         kicker="Chaos"
         title="Inject a leak"
-        className="col-span-3 row-span-2"
+        className="col-span-12 lg:col-span-3"
         right={
           <a href="/demo" className="kicker text-teal">
             LIVE DEMO →
@@ -77,15 +77,15 @@ export default function MacroPage() {
         <ChaosPanel />
       </HudPanel>
 
-      <HudPanel kicker="Fiduciary services" title="KartSetu · Nivaas · PaySetu · Sahayak" className="col-span-3">
+      <HudPanel kicker="Fiduciary services" title="KartSetu · Nivaas · PaySetu · Sahayak" className="col-span-12 lg:col-span-3">
         <ServiceGrid />
       </HudPanel>
 
-      <HudPanel kicker="Detect → Trace → Explain → Remediate → Verify" title="Event bus" className="col-span-6">
+      <HudPanel kicker="Detect → Trace → Explain → Remediate → Verify" title="Event bus" className="col-span-12 lg:col-span-6">
         <EventTicker />
       </HudPanel>
 
-      <HudPanel kicker="Legal translator" title="AI copilot (deterministic)" className="col-span-3">
+      <HudPanel kicker="Legal translator" title="AI copilot (deterministic)" className="col-span-12 lg:col-span-3">
         <CopilotChat compact />
       </HudPanel>
     </div>

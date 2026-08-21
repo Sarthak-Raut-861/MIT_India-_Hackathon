@@ -48,7 +48,7 @@ export default function RemediationPage() {
   }
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-12 gap-3">
+    <div className="grid min-h-full grid-cols-12 gap-3 pb-8">
       <HudPanel
         kicker="Remediation bay"
         title={selected ? selected.id : "No incident selected"}

@@ -219,8 +219,8 @@ export default function LiveDemoPage() {
   const blocking = (live && live.block) || filledNeedless.length > 0;
 
   return (
-    <div className="grid min-h-full grid-cols-12 gap-3">
-      <div className="col-span-8 overflow-auto">
+    <div className="grid min-h-full grid-cols-12 gap-3 pb-8">
+      <div className="col-span-12 lg:col-span-8">
         <div className="mb-3 flex flex-wrap gap-2">
           {SITES.map((s) => {
             const Icon = s.icon;
@@ -394,7 +394,7 @@ export default function LiveDemoPage() {
         )}
       </div>
 
-      <div className="col-span-4 flex flex-col gap-3">
+      <div className="col-span-12 lg:col-span-4 flex flex-col gap-3">
         <div className="hud p-3">
           <div className="kicker">Judge walkthrough</div>
           <div className="mt-1 text-sm font-medium">Perfect 90-second demo</div>

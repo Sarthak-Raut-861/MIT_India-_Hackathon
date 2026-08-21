@@ -24,7 +24,7 @@ export default function ConsentPage() {
   }
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-12 gap-3">
+    <div className="grid min-h-full grid-cols-12 gap-3 pb-8">
       <HudPanel
         kicker="Data principal rights"
         title="End-user consent portal"

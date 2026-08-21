@@ -118,10 +118,10 @@ function DualAlertBanner() {
 export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <SentinelProvider>
-      <div className="relative z-10 flex h-screen flex-col">
+      <div className="relative z-10 flex h-screen flex-col overflow-hidden">
         <TopBar />
         <DualAlertBanner />
-        <main className="min-h-0 flex-1 overflow-auto p-3">{children}</main>
+        <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-3">{children}</main>
       </div>
     </SentinelProvider>
   );

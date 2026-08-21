@@ -59,8 +59,8 @@ export default function GatePage() {
   }
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-12 gap-3">
-      <HudPanel kicker="Data Principal" title="Need-to-Know Gate" className="col-span-7 overflow-auto">
+    <div className="grid min-h-full grid-cols-12 gap-3 pb-8">
+      <HudPanel kicker="Data Principal" title="Need-to-Know Gate" className="col-span-12 lg:col-span-7">
         <p className="mb-3 text-[12px] leading-relaxed text-mute">
           Pick a website and the fields you are about to type. Python rules decide{" "}
           <span className="text-teal">Need(site, field)</span>. If the site does not need that
@@ -140,7 +140,7 @@ export default function GatePage() {
       <HudPanel
         kicker="Dual channel"
         title={result?.block ? "Do not enter" : result ? "Need check" : "Waiting"}
-        className="col-span-5"
+        className="col-span-12 lg:col-span-5"
         crimson={!!result?.block}
       >
         {!result && (
