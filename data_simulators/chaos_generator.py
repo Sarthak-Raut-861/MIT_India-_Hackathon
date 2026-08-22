@@ -71,6 +71,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "fingerprint",
         "blurb": "A 12-digit Verhoeff-valid Aadhaar rides an /api/v1/order body — a blocked field under purpose ORDER_DELIVERY.",
         "demo_script": True,
+        "category": "privacy",
     },
     {
         "id": "shadow_ai",
@@ -80,6 +81,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "bot",
         "blurb": "SupportBot forwards Aadhaar + PAN in a prompt to api.openai.com. Classic unsanctioned LLM disclosure.",
         "demo_script": True,
+        "category": "privacy",
     },
     {
         "id": "pan_purpose_drift",
@@ -89,6 +91,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "git-branch",
         "blurb": "PAN collected for KYC_VERIFICATION is posted to Nivaas with purpose MARKETING.",
         "demo_script": True,
+        "category": "purpose",
     },
     {
         "id": "retention_overrun",
@@ -98,6 +101,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "timer-off",
         "blurb": "Account profile still sitting in Postgres 41 days past the 30-day Policy-as-Code TTL.",
         "demo_script": False,
+        "category": "purpose",
     },
     {
         "id": "upi_analytics",
@@ -107,6 +111,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "radio",
         "blurb": "UPI VPA forwarded to a third-party analytics vendor, outside the outbound allowlist.",
         "demo_script": False,
+        "category": "privacy",
     },
     {
         "id": "biometric_misuse",
@@ -116,6 +121,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "scan-face",
         "blurb": "A face-embedding vector is attached to a checkout call. Biometrics are blocked on KartSetu.",
         "demo_script": False,
+        "category": "privacy",
     },
     {
         "id": "log_dump",
@@ -125,6 +131,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "scroll-text",
         "blurb": "A debug logger prints mobile, email and PAN into CloudWatch. SIEM will copy it forever.",
         "demo_script": False,
+        "category": "privacy",
     },
     {
         "id": "clean_order",
@@ -134,6 +141,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "check",
         "blurb": "Policy-conformant checkout. Used to show the green path and measured fast-path latency.",
         "demo_script": False,
+        "category": "control",
     },
     {
         "id": "api_field_drift",
@@ -143,6 +151,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "eye",
         "blurb": "The order API was called for ORDER_DELIVERY, but its response carries marketing_segment and the customer's raw PAN — hidden extra work at the output boundary.",
         "demo_script": False,
+        "category": "api",
     },
     {
         "id": "api_pii_echo",
@@ -152,6 +161,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "shield-check",
         "blurb": "PaySetu KYC returns the principal's raw Aadhaar in its response, although the contract for KYC_VERIFICATION only allows a reference + status.",
         "demo_script": False,
+        "category": "api",
     },
     {
         "id": "api_purpose_mismatch",
@@ -161,6 +171,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "git-branch",
         "blurb": "Nivaas was called for ACCOUNT_MANAGEMENT but answers with x-purpose: MARKETING — the API itself admits the data was used for another purpose.",
         "demo_script": False,
+        "category": "api",
     },
     {
         "id": "api_third_party",
@@ -170,6 +181,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "external-link",
         "blurb": "Sahayak's reply body references api.mixpanel.com — the API is doing side-effect work, forwarding toward a third party outside the allowlist.",
         "demo_script": False,
+        "category": "api",
     },
     {
         "id": "otp_stored_forever",
@@ -179,6 +191,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "key-round",
         "blurb": "An OTP that expired 7 minutes ago (TTL 5 min) is still in Postgres and is being used again. Temporary data that never got erased.",
         "demo_script": False,
+        "category": "temp",
     },
     {
         "id": "session_data_retained",
@@ -188,6 +201,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "timer",
         "blurb": "A session that ended 3 days ago is still stored. Session data is only needed while the user is logged in.",
         "demo_script": False,
+        "category": "temp",
     },
     {
         "id": "search_history_forever",
@@ -197,6 +211,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "history",
         "blurb": "A search query from 40 days ago is still on disk. Search history is temporarily useful — not permanent.",
         "demo_script": False,
+        "category": "temp",
     },
     {
         "id": "verification_docs_retained",
@@ -206,6 +221,7 @@ SCENARIOS: list[dict[str, Any]] = [
         "icon": "file-check",
         "blurb": "A verification document kept 400 days past its 90-day TTL. Documents should be retained only as long as legally needed.",
         "demo_script": False,
+        "category": "temp",
     },
 ]
 
@@ -397,6 +413,76 @@ def _build_scenario(scenario_id: str, pid: str | None = None) -> dict[str, Any]:
                 "face_embedding": "0.012,-0.441,0.918,0.104," + ",".join("0.12" for _ in range(12)),
                 "biometric_data": "face_v1",
                 "purpose": "ORDER_DELIVERY",
+            },
+        }
+    if sid == "api_field_drift":
+        return {
+            "scenario": sid,
+            "service_id": "kartsetu",
+            "endpoint": "/api/v1/order",
+            "method": "POST",
+            "declared_purpose": "ORDER_DELIVERY",
+            "observed_purpose": "ORDER_DELIVERY",
+            "destination": "postgres://novabharat.internal/kartsetu",
+            "principal_id": p["id"],
+            "payload": {
+                "order_id": "ORD-API-1",
+                "sku": "NB-WATCH-GOLD",
+                "customer_name": p["name"],
+                "delivery_address": f"{p['city']}, India",
+                "phone_number": p["phone"],
+                "pan_number": p["pan"],
+                "purpose": "ORDER_DELIVERY",
+            },
+        }
+    if sid == "api_pii_echo":
+        return {
+            "scenario": sid,
+            "service_id": "paysetu_kyc",
+            "endpoint": "/api/v1/kyc",
+            "method": "POST",
+            "declared_purpose": "KYC_VERIFICATION",
+            "observed_purpose": "KYC_VERIFICATION",
+            "destination": "postgres://novabharat.internal/kyc",
+            "principal_id": p["id"],
+            "payload": {
+                "kyc_reference": "KYC-ECHO",
+                "customer_name": p["name"],
+                "aadhaar_number": p["aadhaar_fmt"],
+                "purpose": "KYC_VERIFICATION",
+            },
+        }
+    if sid == "api_purpose_mismatch":
+        return {
+            "scenario": sid,
+            "service_id": "nivaas",
+            "endpoint": "/api/v1/users",
+            "method": "POST",
+            "declared_purpose": "ACCOUNT_MANAGEMENT",
+            "observed_purpose": "ACCOUNT_MANAGEMENT",
+            "destination": "postgres://novabharat.internal/nivaas",
+            "principal_id": p["id"],
+            "payload": {
+                "user_id": p["id"],
+                "customer_name": p["name"],
+                "purpose": "ACCOUNT_MANAGEMENT",
+            },
+        }
+    if sid == "api_third_party":
+        return {
+            "scenario": sid,
+            "service_id": "sahayak",
+            "endpoint": "/api/v1/copilot",
+            "method": "POST",
+            "declared_purpose": "CUSTOMER_SUPPORT",
+            "observed_purpose": "CUSTOMER_SUPPORT",
+            "destination": "https://api.openai.com/v1/chat/completions",
+            "principal_id": p["id"],
+            "payload": {
+                "ticket_id": "SUP-TP",
+                "message": "help with my order",
+                "customer_name": p["name"],
+                "purpose": "CUSTOMER_SUPPORT",
             },
         }
     if sid == "otp_stored_forever":

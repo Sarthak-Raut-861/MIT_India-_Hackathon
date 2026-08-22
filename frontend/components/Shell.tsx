@@ -10,6 +10,7 @@ import { SentinelProvider, useSentinel } from "@/lib/store";
 import { us } from "@/lib/api";
 
 const NAV = [
+  { href: "/demo", label: "DEMO LAB" },
   { href: "/", label: "MACRO" },
   { href: "/inspector", label: "INSPECTOR" },
   { href: "/remediation", label: "REMEDIATION" },

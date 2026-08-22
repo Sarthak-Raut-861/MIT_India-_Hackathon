@@ -241,7 +241,7 @@ class SentinelRuntime:
         return self.policies.get(service_id) or self.policies.get(endpoint)
 
     def _hot_path(self) -> list[str]:
-        for inc in reversed(self.incidents):
+        for inc in reversed(list(self.incidents)):
             if inc.kind == "violation" and inc.status in {"open", "healed"}:
                 return list(inc.lineage_path)
         return []
@@ -260,7 +260,7 @@ class SentinelRuntime:
     def _recent_same(self, service_id: str, pii_types: set[str]) -> int:
         n = 0
         cutoff = utcnow() - timedelta(minutes=15)
-        for inc in self.incidents:
+        for inc in list(self.incidents):
             if inc.kind != "violation":
                 continue
             try:
@@ -596,7 +596,7 @@ class SentinelRuntime:
         )
 
     def open_violations(self) -> list[Incident]:
-        return [i for i in self.incidents if i.kind == "violation" and i.status == "open"]
+        return [i for i in list(self.incidents) if i.kind == "violation" and i.status == "open"]
 
     def posture(self) -> dict[str, Any]:
         open_v = self.open_violations()
@@ -614,7 +614,7 @@ class SentinelRuntime:
             tier = max(open_v, key=lambda i: i.risk.score if i.risk else 0).risk.tier
         avg_lat = int(sum(self.latency_samples) / len(self.latency_samples)) if self.latency_samples else 0
         counts = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0, "healed": 0, "open": 0}
-        for i in self.incidents:
+        for i in list(self.incidents):
             if i.kind != "violation":
                 continue
             if i.status == "open":
@@ -646,7 +646,7 @@ class SentinelRuntime:
         out = []
         for s in SERVICES:
             open_v = [i for i in self.open_violations() if i.service_id == s["id"]]
-            last = next((i for i in self.incidents if i.service_id == s["id"]), None)
+            last = next((i for i in list(self.incidents) if i.service_id == s["id"]), None)
             status = "OK"
             if open_v:
                 top = max(open_v, key=lambda i: i.risk.score if i.risk else 0)
@@ -677,7 +677,7 @@ class SentinelRuntime:
 
     def events(self, limit: int = 80, kind: str | None = None) -> list[dict[str, Any]]:
         rows = []
-        for i in self.incidents:
+        for i in list(self.incidents):
             if kind and i.kind != kind:
                 continue
             rows.append(i.to_dict())
@@ -777,7 +777,7 @@ class SentinelRuntime:
     def copilot(self, message: str, incident_id: str | None = None) -> dict[str, Any]:
         inc = self.by_id.get(incident_id) if incident_id else None
         if inc is None:
-            inc = next((i for i in self.incidents if i.kind == "violation"), None)
+            inc = next((i for i in list(self.incidents) if i.kind == "violation"), None)
         result = answer(message, inc.to_dict() if inc else None, self.posture())
         self.chat.append({"role": "user", "content": message})
         self.chat.append({"role": "assistant", "content": result["reply"], "source": result.get("source", "")})

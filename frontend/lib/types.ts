@@ -282,6 +282,7 @@ export type Scenario = {
   icon: string;
   blurb: string;
   demo_script: boolean;
+  category?: string;
 };
 
 export type Principal = {
