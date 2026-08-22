@@ -89,11 +89,69 @@ function InspectorInner() {
               </div>
               <div className="flex flex-wrap gap-1">
                 {selected.findings.map((f, i) => (
-                  <span key={i} className="border border-crimson/30 bg-crimson/10 px-2 py-0.5 font-mono text-[10px] text-crimson">
-                    {f.pii_type} {f.display} · {f.field_path}
+                  <span
+                    key={i}
+                    className="border border-crimson/30 bg-crimson/10 px-2 py-0.5 font-mono text-[10px] text-crimson"
+                    title={`Jurisdiction: ${f.jurisdiction || "GLOBAL"}`}
+                  >
+                    {f.pii_type} <span style={{ color: "#c084fc" }}>{f.jurisdiction || "GLOBAL"}</span> {f.display} ·{" "}
+                    {f.field_path}
                   </span>
                 ))}
               </div>
+              {(selected.purpose_bindings || []).length > 0 && (
+                <div className="space-y-1">
+                  <div className="kicker">Purpose bindings — collected for</div>
+                  {selected.purpose_bindings!.map((b, i) => (
+                    <div
+                      key={i}
+                      className="border px-2 py-1 font-mono text-[10px]"
+                      style={{
+                        borderColor: b.drift ? "rgba(255,45,85,0.5)" : "rgba(0,245,212,0.25)",
+                        color: b.drift ? "#ff2d55" : "#9fe8d9",
+                      }}
+                    >
+                      {b.pii_type} {b.jurisdiction} …{b.last4} → {b.bound_purpose || "UNSPECIFIED"}
+                      {b.collected_via ? ` · ${b.collected_via}` : ""}
+                      {b.stored_at ? ` · ${b.stored_at}` : ""} · {b.uses} use(s)
+                      {b.drift ? " · ⚠ PURPOSE_REUSE" : ""}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {selected.behavior && (
+                <div className="space-y-1">
+                  <div className="kicker">API behavior — did it only do what it was called for?</div>
+                  <div
+                    className="border px-2 py-1.5 font-mono text-[10px]"
+                    style={{
+                      borderColor: selected.behavior.ok ? "rgba(61,255,154,0.4)" : "rgba(255,45,85,0.5)",
+                      color: selected.behavior.ok ? "#3dff9a" : "#ff2d55",
+                    }}
+                  >
+                    {selected.behavior.ok ? "✓ VERIFIED — response within contract" : `⚠ ${selected.behavior.action}`}
+                    {selected.behavior.quarantined ? " · response quarantined (HTTP 403)" : ""}
+                    {selected.behavior.action === "REDACTED_RESPONSE" ? " · leaked PII masked before return" : ""}
+                  </div>
+                  {selected.behavior.checks.map((c, i) => (
+                    <div key={i} className="border border-crimson/30 bg-crimson/5 px-2 py-1 text-[10px]">
+                      <div className="font-mono text-crimson">{c.code}</div>
+                      <div className="text-ice/90">{c.title}</div>
+                      <div className="text-mute">
+                        expected: {c.expected} · observed: {c.observed}
+                      </div>
+                    </div>
+                  ))}
+                  {selected.behavior.sanitized_response != null && (
+                    <div>
+                      <div className="kicker">Response actually returned (redacted)</div>
+                      <pre className="max-h-24 overflow-auto border border-teal/20 bg-black/40 p-2 font-mono text-[9px] text-teal/80">
+                        {JSON.stringify(selected.behavior.sanitized_response, null, 1)}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </HudPanel>

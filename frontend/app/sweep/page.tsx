@@ -7,11 +7,14 @@ import { useSentinel } from "@/lib/store";
 import { clsx } from "clsx";
 
 export default function SweepPage() {
-  const { holdings, sweepSummary, maskAll, verifySweep, principalAlerts, accessLogs } = useSentinel();
+  const { holdings, sweepSummary, purpose, maskAll, verifySweep, principalAlerts, accessLogs } = useSentinel();
   const [log, setLog] = useState("Scan lists every website still holding needless copies. MASK ALL is a human click.");
   const [busy, setBusy] = useState(false);
 
   const needless = holdings.filter((h) => !h.needed);
+  const records = purpose?.records || [];
+  const drifts = purpose?.drift_log || [];
+  const pSummary = purpose?.summary;
 
   async function runMask() {
     setBusy(true);
@@ -42,8 +45,8 @@ export default function SweepPage() {
         crimson={(sweepSummary?.pending_mask || 0) > 0}
       >
         <p className="mb-3 text-[12px] leading-relaxed text-mute">
-          Live form submits from LIVE DEMO land here immediately (badge LIVE). Seeded copies stay
-          until MASK ALL. Display is last-4 / FPE — never raw Aadhaar.
+          Live form submits from the Need-to-Know Gate land here immediately (badge LIVE). Seeded
+          copies stay until MASK ALL. Display is last-4 / FPE — never raw Aadhaar.
         </p>
         <div className="mb-3 grid grid-cols-4 gap-2">
           <Tile k="Needless copies" v={String(sweepSummary?.needless ?? 0)} />
@@ -91,7 +94,9 @@ export default function SweepPage() {
                   </td>
                   <td className="py-1.5 pr-2">{h.principal_name}</td>
                   <td className="py-1.5 pr-2">{h.site}</td>
-                  <td className="py-1.5 pr-2 font-mono">{h.pii_type}</td>
+                  <td className="py-1.5 pr-2 font-mono">
+                    {h.pii_type} <JurisdictionChip j={h.jurisdiction || "GLOBAL"} />
+                  </td>
                   <td className="py-1.5 pr-2 text-crimson">NO</td>
                   <td
                     className="py-1.5 pr-2 font-mono"
@@ -114,7 +119,7 @@ export default function SweepPage() {
         <HudPanel kicker="CloudWatch · app logs" title="Live data entered">
           <div className="max-h-56 space-y-1 overflow-auto font-mono text-[10px] leading-relaxed">
             {(accessLogs || []).length === 0 && (
-              <div className="text-mute">Submit on LIVE DEMO — the redacted payload appears here in real time.</div>
+              <div className="text-mute">Submit on NEED GATE — the redacted payload appears here in real time.</div>
             )}
             {(accessLogs || []).map((l) => (
               <div
@@ -153,7 +158,127 @@ export default function SweepPage() {
           <pre className="max-h-28 overflow-auto font-mono text-[10px] text-teal/80">{log}</pre>
         </HudPanel>
       </div>
+
+      <HudPanel
+        kicker="Collection → storage → use"
+        title="Purpose Registry — every identifier is bound to the purpose it was collected for"
+        className="col-span-12"
+        crimson={(pSummary?.drift_events || 0) > 0}
+      >
+        <p className="mb-3 text-[12px] leading-relaxed text-mute">
+          DPDPA §6 pipeline: each confidential identifier is registered at collection with its{" "}
+          <span className="text-teal">bound purpose</span> and storage destination. If stored data is
+          later processed for a <span className="text-crimson">different purpose</span>, the ledger
+          raises <span className="font-mono text-crimson">PURPOSE_REUSE</span> — alert-only; the SOC
+          remediates. Foreign identifiers (SSN, NINO, SIN, foreign passport, …) are bound the same
+          way as Aadhaar/PAN. Raw values never appear — SHA-256 + last-4 only.
+        </p>
+        <div className="mb-3 grid grid-cols-5 gap-2">
+          <Tile k="Identifiers bound" v={String(pSummary?.bound ?? 0)} />
+          <Tile k="Principals tracked" v={String(pSummary?.principals ?? 0)} />
+          <Tile k="Reuse drift records" v={String(pSummary?.drifted ?? 0)} hot={(pSummary?.drifted || 0) > 0} />
+          <Tile k="Drift events" v={String(pSummary?.drift_events ?? 0)} hot={(pSummary?.drift_events || 0) > 0} />
+          <Tile
+            k="Jurisdictions"
+            v={Object.keys(pSummary?.jurisdictions || {}).join("/") || "—"}
+          />
+        </div>
+        <div className="max-h-[38vh] overflow-auto">
+          <table className="w-full text-left text-[11px]">
+            <thead className="kicker sticky top-0 bg-black/80">
+              <tr>
+                <th className="py-1 pr-2">Identifier</th>
+                <th className="py-1 pr-2">Principal</th>
+                <th className="py-1 pr-2">Bound purpose</th>
+                <th className="py-1 pr-2">Collected via</th>
+                <th className="py-1 pr-2">Collected</th>
+                <th className="py-1 pr-2">Stored at</th>
+                <th className="py-1 pr-2">Uses</th>
+                <th className="py-1">Drift</th>
+              </tr>
+            </thead>
+            <tbody>
+              {records.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="py-2 text-mute">
+                    No confidential identifiers collected yet. Run traffic or submit a form on NEED GATE.
+                  </td>
+                </tr>
+              )}
+              {records.map((r) => (
+                <tr key={r.sha256 + r.principal_id} className="border-t border-teal/10">
+                  <td className="py-1.5 pr-2 font-mono">
+                    {r.pii_type} <JurisdictionChip j={r.jurisdiction} />
+                    <div className="text-[9px] text-mute">…{r.last4}</div>
+                  </td>
+                  <td className="py-1.5 pr-2">{r.principal_name}</td>
+                  <td className="py-1.5 pr-2 font-mono text-teal">{r.bound_purpose}</td>
+                  <td className="py-1.5 pr-2">{r.collected_via}</td>
+                  <td className="py-1.5 pr-2 text-mute">{formatIst(r.collected_at)}</td>
+                  <td className="max-w-[220px] truncate py-1.5 pr-2 font-mono text-[10px] text-mute" title={r.stored_at}>
+                    {r.stored_at}
+                  </td>
+                  <td className="py-1.5 pr-2">{r.uses.length}</td>
+                  <td className="py-1.5" style={{ color: r.drift_count > 0 ? "#ff2d55" : "#3dff9a" }}>
+                    {r.drift_count > 0 ? `DRIFT ×${r.drift_count}` : "OK"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {drifts.length > 0 && (
+          <div className="mt-4">
+            <div className="kicker mb-2">Reuse drift log — stored data processed outside its bound purpose</div>
+            <div className="max-h-44 space-y-1 overflow-auto">
+              {drifts.map((d, i) => (
+                <div key={d.incident_id + d.ts + i} className="border border-crimson/30 bg-crimson/5 px-2 py-1.5 text-[11px]">
+                  <div className="kicker" style={{ color: "#ff2d55" }}>
+                    {d.pii_type} {d.jurisdiction} · {d.principal_id} · {formatIst(d.ts)}
+                  </div>
+                  <div className="text-ice/90">
+                    collected for <span className="font-mono text-teal">{d.bound_purpose}</span> on{" "}
+                    {d.collected_via} · stored {d.stored_at} → now processed for{" "}
+                    <span className="font-mono text-crimson">{d.observed_purpose}</span> on {d.service_name}
+                  </div>
+                  <div className="text-[10px] text-mute">
+                    {d.incident_id} · PURPOSE_REUSE · alert-only (SOC remediates)
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </HudPanel>
     </div>
+  );
+}
+
+const JURISDICTION_COLORS: Record<string, string> = {
+  IN: "#ff9933",
+  US: "#4f8cff",
+  UK: "#7b68ee",
+  CA: "#ff4d4d",
+  AU: "#3dff9a",
+  DE: "#ffd23d",
+  FR: "#4f8cff",
+  SG: "#ff4d4d",
+  JP: "#ff6b9d",
+  AE: "#3dff9a",
+  FOREIGN: "#c084fc",
+  GLOBAL: "#7b8ba0",
+};
+
+function JurisdictionChip({ j }: { j: string }) {
+  const color = JURISDICTION_COLORS[j] || JURISDICTION_COLORS.FOREIGN;
+  return (
+    <span
+      className="ml-1 inline-block border px-1 py-px font-mono text-[8px] tracking-widest"
+      style={{ borderColor: color, color }}
+      title={`Identifier jurisdiction: ${j}`}
+    >
+      {j}
+    </span>
   );
 }
 

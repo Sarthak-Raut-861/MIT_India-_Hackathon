@@ -91,7 +91,7 @@ def _exposure_scope(destination: str, autohealed: bool) -> float:
 
 
 def _purpose_mismatch(violations: list[Violation]) -> float:
-    if any(v.code == "PURPOSE_DRIFT" for v in violations):
+    if any(v.code in {"PURPOSE_DRIFT", "PURPOSE_REUSE"} for v in violations):
         return 95
     if any(v.code == "DATA_MINIMIZATION" for v in violations):
         return 70
@@ -132,9 +132,10 @@ def calculate(
         "data_location_risk": _location(destination, violations),
     }
     score = sum(factors[k] * WEIGHTS[k] for k in WEIGHTS)
-    high_id = any(f.pii_type in {"AADHAAR", "BIOMETRIC"} for f in findings)
+    high_id = any(f.pii_type in {"AADHAAR", "BIOMETRIC", "SSN", "ITIN", "NINO", "SIN", "FOREIGN_PASSPORT"} for f in findings)
     if high_id and not autohealed and any(v.severity == "CRITICAL" for v in violations):
-        # Unmasked Aadhaar / biometrics are Section 8(5) class events even on an internal hop.
+        # Unmasked Aadhaar / biometrics / foreign national IDs are Section 8(5)
+        # class events even on an internal hop.
         score = max(score, 87.0)
         factors["exposure_scope"] = max(factors["exposure_scope"], 90)
         factors["data_location_risk"] = max(factors["data_location_risk"], 80)

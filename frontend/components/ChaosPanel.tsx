@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Bot, Check, Fingerprint, GitBranch, Radio, ScanFace, ScrollText, TimerOff } from "lucide-react";
+import { AlertTriangle, Bot, Check, ExternalLink, Eye, FileCheck, Fingerprint, GitBranch, History, KeyRound, Radio, ScanFace, ScrollText, ShieldCheck, Timer, TimerOff } from "lucide-react";
 import { useSentinel } from "@/lib/store";
 import { clsx } from "clsx";
 
@@ -14,6 +14,13 @@ const ICONS: Record<string, typeof Fingerprint> = {
   "scan-face": ScanFace,
   "scroll-text": ScrollText,
   check: Check,
+  eye: Eye,
+  "shield-check": ShieldCheck,
+  "external-link": ExternalLink,
+  "key-round": KeyRound,
+  timer: Timer,
+  history: History,
+  "file-check": FileCheck,
 };
 
 export function ChaosPanel() {

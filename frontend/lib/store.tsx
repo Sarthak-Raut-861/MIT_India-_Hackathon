@@ -11,14 +11,18 @@ import {
 import { api } from "./api";
 import type {
   AccessLog,
+  BehaviorSnapshot,
+  TempSnapshot,
   Holding,
   Incident,
   Lineage,
   Posture,
   Principal,
   PrincipalAlert,
+  PurposeSnapshot,
   Scenario,
   Service,
+  SweepPayload,
   SweepSummary,
 } from "./types";
 
@@ -41,6 +45,11 @@ type Sentinel = {
   remediate: (id: string, action: string) => Promise<Record<string, unknown>>;
   holdings: Holding[];
   sweepSummary: SweepSummary | null;
+  purpose: PurposeSnapshot | null;
+  behavior: BehaviorSnapshot | null;
+  temp: TempSnapshot | null;
+  tempPurge: () => Promise<Record<string, unknown>>;
+  tempVerify: () => Promise<Record<string, unknown>>;
   principalAlerts: PrincipalAlert[];
   accessLogs: AccessLog[];
   maskAll: (principalId?: string | null) => Promise<Record<string, unknown>>;
@@ -79,11 +88,14 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
   const [connected, setConnected] = useState(false);
   const [holdings, setHoldings] = useState<Holding[]>([]);
   const [sweepSummary, setSweepSummary] = useState<SweepSummary | null>(null);
+  const [purpose, setPurpose] = useState<PurposeSnapshot | null>(null);
+  const [behavior, setBehavior] = useState<BehaviorSnapshot | null>(null);
+  const [temp, setTemp] = useState<TempSnapshot | null>(null);
   const [principalAlerts, setPrincipalAlerts] = useState<PrincipalAlert[]>([]);
   const [accessLogs, setAccessLogs] = useState<AccessLog[]>([]);
 
   const refresh = useCallback(async () => {
-    const [p, e, l, s, sc, pr, ah, sw] = await Promise.all([
+    const [p, e, l, s, sc, pr, ah, sw, tmp] = await Promise.all([
       api<Posture>("/api/posture"),
       api<{ events: Incident[] }>("/api/events?limit=80"),
       api<Lineage>("/api/lineage"),
@@ -91,7 +103,8 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
       api<{ scenarios: Scenario[] }>("/api/chaos/scenarios"),
       api<{ principals: Principal[] }>("/api/principals"),
       api<{ enabled: boolean }>("/api/autoheal"),
-      api<{ summary: SweepSummary; holdings: Holding[]; alerts: PrincipalAlert[]; access_logs?: AccessLog[] }>("/api/sweep"),
+      api<SweepPayload>("/api/sweep"),
+      api<TempSnapshot>("/api/temp"),
     ]);
     setPosture(p);
     setEvents(e.events);
@@ -102,8 +115,11 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
     setAutohealState(ah.enabled);
     setSweepSummary(sw.summary);
     setHoldings(sw.holdings);
+    setPurpose(sw.purpose || null);
+    setBehavior(sw.behavior || null);
     setPrincipalAlerts(sw.alerts || []);
     setAccessLogs(sw.access_logs || []);
+    setTemp(tmp);
   }, []);
 
   useEffect(() => {
@@ -118,6 +134,8 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
         if (typeof data.autoheal === "boolean") setAutohealState(data.autoheal);
         if (data.sweep?.summary) setSweepSummary(data.sweep.summary);
         if (data.sweep?.holdings) setHoldings(data.sweep.holdings);
+        if (data.sweep?.purpose) setPurpose(data.sweep.purpose);
+        if (data.sweep?.behavior) setBehavior(data.sweep.behavior);
         if (data.sweep?.alerts) setPrincipalAlerts(data.sweep.alerts);
         if (data.sweep?.access_logs) setAccessLogs(data.sweep.access_logs);
         setConnected(true);
@@ -155,11 +173,20 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
         /* ignore */
       }
     });
+    es.addEventListener("temp", (ev) => {
+      try {
+        setTemp(JSON.parse((ev as MessageEvent).data));
+      } catch {
+        /* ignore */
+      }
+    });
     es.addEventListener("sweep", (ev) => {
       try {
         const data = JSON.parse((ev as MessageEvent).data);
         if (data.summary) setSweepSummary(data.summary);
         if (data.holdings) setHoldings(data.holdings);
+        if (data.purpose) setPurpose(data.purpose);
+        if (data.behavior) setBehavior(data.behavior);
         if (data.alerts) setPrincipalAlerts(data.alerts);
         if (data.access_logs) setAccessLogs(data.access_logs);
       } catch {
@@ -193,14 +220,17 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
       api<{ events: Incident[] }>("/api/events?limit=40")
         .then((r) => setEvents(r.events))
         .catch(() => undefined);
-      api<{ holdings: Holding[]; alerts: PrincipalAlert[]; access_logs?: AccessLog[]; summary: SweepSummary }>("/api/sweep")
+      api<SweepPayload>("/api/sweep")
         .then((sw) => {
           setSweepSummary(sw.summary);
           setHoldings(sw.holdings);
+          setPurpose(sw.purpose || null);
+          setBehavior(sw.behavior || null);
           setPrincipalAlerts(sw.alerts || []);
           if (sw.access_logs) setAccessLogs(sw.access_logs);
         })
         .catch(() => undefined);
+      api<TempSnapshot>("/api/temp").then(setTemp).catch(() => undefined);
     }, 4000);
     return () => {
       es.close();
@@ -247,6 +277,18 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
     return r;
   }, [refresh]);
 
+  const tempPurge = useCallback(async () => {
+    const r = await api<Record<string, unknown>>("/api/temp/purge", { method: "POST", body: "{}" });
+    await refresh();
+    return r;
+  }, [refresh]);
+
+  const tempVerify = useCallback(async () => {
+    const r = await api<Record<string, unknown>>("/api/temp/verify", { method: "POST", body: "{}" });
+    await refresh();
+    return r;
+  }, [refresh]);
+
   const maskAll = useCallback(async (principalId?: string | null) => {
     const r = await api<Record<string, unknown>>("/api/sweep/mask", {
       method: "POST",
@@ -282,6 +324,11 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
       remediate,
       holdings,
       sweepSummary,
+      purpose,
+      behavior,
+      temp,
+      tempPurge,
+      tempVerify,
       principalAlerts,
       accessLogs,
       maskAll,
@@ -305,6 +352,11 @@ export function SentinelProvider({ children }: { children: React.ReactNode }) {
       remediate,
       holdings,
       sweepSummary,
+      purpose,
+      behavior,
+      temp,
+      tempPurge,
+      tempVerify,
       principalAlerts,
       accessLogs,
       maskAll,

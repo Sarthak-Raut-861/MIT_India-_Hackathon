@@ -28,6 +28,108 @@ DETECT → TRACE → EXPLAIN → REMEDIATE → VERIFY
 
 Raw PII is **never** written to DataSentinel storage. Audit rows hold SHA-256, last-4, field path, violation codes, risk, lineage.
 
+## Foreign data principals & purpose pipeline
+
+A foreign user has no Aadhaar/PAN/UPI — the detector now catches their identifiers
+with the same zero-I/O rules, and every finding carries a jurisdiction tag:
+
+| Identifier | Jurisdiction | Validation |
+|---|---|---|
+| Aadhaar / PAN / UPI / Voter / GSTIN / IFSC / +91 mobile | `IN` | Verhoeff / grammar |
+| SSN, ITIN | `US` | area/group/serial ranges |
+| National Insurance number | `UK` | gov.uk pattern + prefix exclusions |
+| SIN | `CA` | Luhn, 9-digit |
+| Foreign passport (2-letter + 7-digit series) | `FOREIGN` | shape |
+| E.164 international phone (`+44`, `+1`, `+61` …) | per CC | 7–13 digits |
+| Driver's license / national ID (field-driven) | `FOREIGN` | shape |
+
+Policies treat them like any confidential ID: **PaySetu KYC** allows passport /
+national ID (the legitimate alternative for foreign nationals); KartSetu, Nivaas
+and Sahayak block SSN / NINO / SIN / passport / national ID outright.
+
+**Purpose Registry** (`engine/purpose_registry.py`) is the collection→storage→use
+pipeline for *"data is only used for the purpose it was taken for"* (DPDPA §6):
+
+1. Every confidential identifier is bound at collection to its purpose + storage
+   destination (SHA-256 + last-4 only; raw never stored).
+2. Legitimate collections are pre-seeded (Aadhaar/PAN → `KYC_VERIFICATION`).
+3. Any later request that processes the same identifier (same principal) for a
+   purpose it was never bound to raises **`PURPOSE_REUSE`** — alert-only, so the
+   SOC remediates. Drift events land on the incident, the Sweep page's Purpose
+   Registry panel, and the reuse-drift log.
+
+```bash
+# demo the foreign + purpose pipeline from the terminal
+curl -s -X POST localhost:8000/api/proxy/paysetu_kyc/api/v1/kyc \
+  -H 'Content-Type: application/json' -H 'X-Purpose: KYC_VERIFICATION' -H 'X-Principal-Id: DP-EMMA-0001' \
+  -d '{"customer_name":"Emma Watson","ssn_number":"123-45-6789"}'
+curl -s -X POST localhost:8000/api/proxy/nivaas/api/v1/users \
+  -H 'Content-Type: application/json' -H 'X-Purpose: MARKETING' -H 'X-Principal-Id: DP-EMMA-0001' \
+  -d '{"ssn_number":"123-45-6789"}'      # → PURPOSE_REUSE · SSN bound to KYC_VERIFICATION
+curl -s localhost:8000/api/purpose        # registry + drift log
+```
+
+## API Behavior Verifier — proving the API only did what it was called for
+
+The request gate proves the *caller* only sent what the purpose allows. The
+**API Behavior Verifier** (`engine/behavior_verifier.py`, page **API VERIFY**)
+proves the *downstream* only did what it was called for. Three gates:
+
+| Gate | Check | Violation code |
+|---|---|---|
+| Response | fields the api_contract doesn't allow for this purpose | `RESPONSE_FIELD_DRIFT` |
+| Response | raw PII returned that the purpose may not disclose | `RESPONSE_PII_LEAK` |
+| Side-effect | response references a host outside the outbound allowlist | `UNEXPECTED_THIRD_PARTY` |
+| Purpose | response header (`x-purpose`) declares a different purpose | `PURPOSE_MISMATCH_RESPONSE` |
+
+Each policy declares an `api_contract` (response_allowed_fields + behavior_enforce).
+Enforcement ladder when the API misbehaved:
+
+1. **ALERT_SOC** — incident opened (always).
+2. **REDACTED_RESPONSE** — auto-heal ON (or policy `redact`): leaked PII is masked
+   in the response before it reaches the caller.
+3. **QUARANTINED** — policy `block`: HTTP 403, the drifting response is never returned.
+
+```bash
+# live proxy: the mock downstream misbehaves on demand
+curl -s -X POST localhost:8000/api/proxy/kartsetu/api/v1/order \
+  -H 'Content-Type: application/json' -H 'X-Purpose: ORDER_DELIVERY' \
+  -H 'X-Behavior-Drift: field_drift' -d '{"order_id":"ORD-1"}'   # → RESPONSE_FIELD_DRIFT
+curl -s localhost:8000/api/behavior      # contracts + verdict log + stats
+```
+
+## Temp Data Lifecycle — short-lived data must not outlive its purpose
+
+DPDPA §8(7) erasure: data needed only briefly (OTP, password-reset token,
+session, temporary location, search history, cart, verification documents)
+is bound to a **TTL at collection**, auto-expires, and is **purged with proof**
+(page **TEMP TTL**):
+
+| Type | Default TTL | Note |
+|---|---|---|
+| OTP | 5 min | verify, then expire |
+| Password reset token | 15 min | expire after use |
+| Session data | 24 h | only while logged in |
+| Temporary location | 1 h | one-time service |
+| Search history | 7 d | temporarily useful |
+| Cart / session info | 30 d | expire after a period |
+| Verification documents | 90 d | only as long as legally needed |
+
+Pipeline: **DETECT** (field-hint: `otp_code`, `reset_token`, `session_id`,
+`search_history`, `verification_doc`…) → **REGISTER** (TTL bound, SHA-256 +
+last-4 only) → **SWEEP** (expiry clock auto-deletes; proofs) → **PURGE**
+(SOC button) → **VERIFY** (zero leftover). Reusing an expired / purged value
+raises **`TEMP_DATA_EXPIRED`** (CRITICAL for OTP/reset tokens). Per-service TTL
+overrides live in each policy YAML under `temp_data:`. Chaos buttons: OTP
+stored past TTL, session kept 3 days, search history never purged, verification
+doc held 400 days.
+
+```bash
+curl -s localhost:8000/api/temp             # items + proofs + TTL policies
+curl -s -X POST localhost:8000/api/temp/purge -H 'Content-Type: application/json' -d '{}'
+curl -s -X POST localhost:8000/api/temp/verify -H 'Content-Type: application/json' -d '{}'
+```
+
 ## Quick start (zero ops)
 
 Two processes. No Redis, no Postgres, no cloud keys.

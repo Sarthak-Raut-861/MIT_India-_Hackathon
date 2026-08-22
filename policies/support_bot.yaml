@@ -28,6 +28,20 @@ data_minimization:
     - phone_number
     - upi_id
     - bank_account
+    # Foreign identifiers — the support bot must not ingest them either.
+    - passport_number
+    - ssn
+    - ssn_number
+    - itin
+    - nino
+    - sin
+    - sin_number
+    - national_id
+    - national_id_number
+    - driver_license
+    - driver_license_number
+    - foreign_phone
+    - foreign_phone_number
 
 retention_policy:
   max_retention_days: 14
@@ -37,4 +51,15 @@ outbound_allowlist:
   - sahayak.novabharat.internal
   - novabharat.internal
 
+api_contract:
+  response_allowed_fields:
+    - ticket_id
+    - reply
+  behavior_enforce: alert   # alert | redact | block
+
 shadow_ai: true
+
+# Short-lived data TTLs for this service.
+temp_data:
+  session: { ttl_hours: 24, auto_delete: true }
+  reset_token: { ttl_minutes: 15, auto_delete: true }

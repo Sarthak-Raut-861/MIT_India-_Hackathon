@@ -26,6 +26,9 @@ class Finding:
     span: tuple[int, int] | None = None
     display: str = ""
     token: str = ""
+    # IN / US / UK / CA / AU / … / FOREIGN / GLOBAL — which jurisdiction the
+    # identifier belongs to (foreign principals have no Aadhaar/PAN).
+    jurisdiction: str = "GLOBAL"
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -92,6 +95,10 @@ class Incident:
     kind: str = "violation"  # violation | allowed | system
     gate: dict[str, Any] | None = None
     principal_alert: dict[str, Any] | None = None
+    purpose_bindings: list[dict[str, Any]] = field(default_factory=list)
+    # API Behavior Verifier verdict — what the downstream actually did vs what
+    # it was called for: {ok, action, checks[], sanitized_response, quarantined}
+    behavior: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

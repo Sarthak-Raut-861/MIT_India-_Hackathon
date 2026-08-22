@@ -44,6 +44,7 @@ class Holding:
     user_alert: str = ""
     soc_alert: str = ""
     source: str = "SEED"  # SEED | LIVE
+    jurisdiction: str = "GLOBAL"  # IN / US / UK / CA / … / FOREIGN
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -124,6 +125,7 @@ class HoldingsLedger:
             user_alert=user_alert,
             soc_alert=soc_alert,
             source=source,
+            jurisdiction=finding.jurisdiction,
         )
         return self.upsert(h)
 
@@ -259,6 +261,7 @@ def seed_stale_copies(
                 else f"Your {pii.replace('_', ' ').title()} is sitting on {site}. It is not required there."
             ),
             soc_alert="" if needed else f"NEEDLESS copy of {pii} on {site} for {p['id']}.",
+            jurisdiction=("IN" if pii in {"AADHAAR", "PAN", "UPI"} else "GLOBAL"),
         )
         ledger.upsert(h)
 

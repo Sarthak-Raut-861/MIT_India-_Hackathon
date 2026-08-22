@@ -31,6 +31,14 @@ CONFIDENTIAL = {
     "VOTER",
     "UPI",
     "GSTIN",
+    # foreign / global identifiers — a foreign principal's SSN/NINO/SIN etc.
+    "SSN",
+    "ITIN",
+    "NINO",
+    "SIN",
+    "FOREIGN_PASSPORT",
+    "DRIVER_LICENSE",
+    "NATIONAL_ID",
 }
 
 SITE_CATALOG: list[dict[str, Any]] = [
@@ -91,27 +99,46 @@ SITE_CATALOG: list[dict[str, Any]] = [
     },
 ]
 
+_FOREIGN_BLOCKED = [
+    "ssn",
+    "ssn_number",
+    "itin",
+    "nino",
+    "sin",
+    "sin_number",
+    "national_id",
+    "foreign_passport",
+    "passport_number",
+    "driver_license",
+    "driver_license_number",
+]
+
+
+def _blocked(*extra: str) -> list[str]:
+    return list(extra) + _FOREIGN_BLOCKED
+
+
 HOP_POLICIES: dict[str, dict[str, Any]] = {
     "analytics": {
         "service_id": "analytics",
         "service_name": "Mixpanel / Ads",
         "endpoint": "https://api.mixpanel.com",
         "declared_purpose": "ANALYTICS",
-        "data_minimization": {"allowed_fields": [], "blocked_fields": ["aadhaar_number", "pan_number", "upi_id", "phone_number"]},
+        "data_minimization": {"allowed_fields": [], "blocked_fields": _blocked("aadhaar_number", "pan_number", "upi_id", "phone_number")},
     },
     "llm": {
         "service_id": "llm",
         "service_name": "External LLM",
         "endpoint": "https://api.openai.com",
         "declared_purpose": "MODEL_INFERENCE",
-        "data_minimization": {"allowed_fields": ["ticket_id"], "blocked_fields": ["aadhaar_number", "pan_number", "phone_number"]},
+        "data_minimization": {"allowed_fields": ["ticket_id"], "blocked_fields": _blocked("aadhaar_number", "pan_number", "phone_number")},
     },
     "logs": {
         "service_id": "logs",
         "service_name": "CloudWatch Logs",
         "endpoint": "cloudwatch://debug",
         "declared_purpose": "DEBUG",
-        "data_minimization": {"allowed_fields": ["order_id"], "blocked_fields": ["aadhaar_number", "pan_number", "email_address"]},
+        "data_minimization": {"allowed_fields": ["order_id"], "blocked_fields": _blocked("aadhaar_number", "pan_number", "email_address")},
     },
 }
 
@@ -162,7 +189,7 @@ class GateVerdict:
 
 
 def _severity(pii_type: str) -> str:
-    if pii_type in {"AADHAAR", "BIOMETRIC", "PAN"}:
+    if pii_type in {"AADHAAR", "BIOMETRIC", "PAN", "SSN", "ITIN", "NINO", "SIN", "FOREIGN_PASSPORT"}:
         return "CRITICAL"
     if pii_type in CONFIDENTIAL:
         return "HIGH"
@@ -232,7 +259,7 @@ def evaluate_findings(
         needed = pii_needed(policy, f.pii_type, f.field_path)
         if needed:
             continue
-        if f.pii_type not in CONFIDENTIAL and f.pii_type not in {"MOBILE", "EMAIL"}:
+        if f.pii_type not in CONFIDENTIAL and f.pii_type not in {"MOBILE", "EMAIL", "FOREIGN_PHONE"}:
             continue
         # Phone/email are needless only when not allowed.
         key = (f.pii_type, _leaf(f.field_path))

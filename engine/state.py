@@ -13,6 +13,7 @@ from ai_copilot.github_bot import build_pr
 from ai_copilot.pdf_exporter import export_dpbi, export_erasure_proof
 from ai_copilot.translator import answer, dpdpa_cards, explain_incident
 from data_simulators.chaos_generator import PRINCIPALS, SCENARIOS, background_event, build_scenario
+from engine.behavior_verifier import sanitize_response, verify as verify_behavior
 from engine.erasure_orchestrator import KeyManagementService
 from engine.event_bus import EventBus
 from engine.lineage import LineageGraph
@@ -27,9 +28,11 @@ from engine.need_gate import (
     summarize,
     violations_from,
 )
-from engine.pii_engine import _last4, _redact_display, _sha, detect
-from engine.policy_evaluator import evaluate, load_policies
+from engine.pii_engine import _jurisdiction, _last4, _redact_display, _sha, detect
+from engine.policy_evaluator import behavior_violation, evaluate, load_policies, reuse_violation, temp_violation
+from engine.purpose_registry import PurposeLedger
 from engine.risk_calculator import calculate
+from engine.temp_data_registry import TempLedger, detect_temp, human_ttl, resolve_ttl, seed_temp
 from engine.store import AuditStore
 from proxy.fpe_sanitizer import FPESanitizer
 
@@ -108,7 +111,10 @@ class SentinelRuntime:
         self.chat: list[dict[str, str]] = []
         self.principal_alerts: deque[dict[str, Any]] = deque(maxlen=40)
         self.holdings = HoldingsLedger()
+        self.purpose = PurposeLedger()
+        self.temp = TempLedger()
         self.access_logs: deque[dict[str, Any]] = deque(maxlen=120)
+        self.behavior_log: deque[dict[str, Any]] = deque(maxlen=80)
         self.started_at = utcnow()
         self._seq = 0
         self._bg_task: asyncio.Task | None = None
@@ -117,7 +123,39 @@ class SentinelRuntime:
         self._seed_vault()
         self._seed_consent()
         self._seed_holdings()
+        self._seed_purpose()
+        self._seed_temp()
         self._seed_history()
+
+    def _seed_temp(self) -> None:
+        seed_temp(self.temp, PRINCIPALS)
+
+    def _seed_purpose(self) -> None:
+        """Legitimate pre-existing collections — the purpose registry's opening
+        scene. Aadhaar/PAN were properly collected for KYC_VERIFICATION at
+        PaySetu KYC; any later use of these stored identifiers for another
+        purpose (marketing, fulfilment, support…) is PURPOSE_REUSE drift."""
+        t0 = iso(utcnow() - timedelta(days=120))
+        for p in PRINCIPALS:
+            for pii, value, field in (
+                ("AADHAAR", p.get("aadhaar", ""), "aadhaar_number"),
+                ("PAN", p.get("pan", ""), "pan_number"),
+            ):
+                if not value:
+                    continue
+                self.purpose.seed(
+                    principal_id=p["id"],
+                    principal_name=p["name"],
+                    pii_type=pii,
+                    jurisdiction=_jurisdiction(pii, value),
+                    sha256=_sha(value),
+                    last4=_last4(value),
+                    purpose="KYC_VERIFICATION",
+                    collected_via="PaySetu KYC",
+                    collected_endpoint="/api/v1/kyc",
+                    collected_at=t0,
+                    stored_at="postgres://novabharat.internal/kyc",
+                )
 
     def _seed_vault(self) -> None:
         for p in PRINCIPALS:
@@ -186,6 +224,14 @@ class SentinelRuntime:
             await asyncio.sleep(6)
             self.graph.cool(0.88)
             self.bus.publish_nowait("lineage", self.graph.serialize(self._hot_path()))
+            # Temp Data Lifecycle — expiry clock: auto-delete short-lived data
+            # whose TTL has lapsed; publish proofs so the TTL page updates live.
+            try:
+                swept = self.temp.sweep()
+                if swept["purged"] or swept["retained"]:
+                    self.bus.publish_nowait("temp", self.temp.snapshot())
+            except Exception:
+                continue
 
     def _nid(self) -> str:
         self._seq += 1
@@ -247,6 +293,7 @@ class SentinelRuntime:
         purpose_decl = req.get("declared_purpose") or ""
         purpose_obs = req.get("observed_purpose") or ""
         principal_id = req.get("principal_id") or ""
+        pname_early = next((p["name"] for p in PRINCIPALS if p["id"] == principal_id), principal_id or "")
         policy = self._policy_for(service_id, endpoint)
         t = mark("parse", t)
 
@@ -299,7 +346,77 @@ class SentinelRuntime:
             # Blocked field is already a minimisation hit; still attach the needless code for dual-alert UX.
             violations.extend(violations_from(gate_verdicts[:1]))
 
-        HEAL_TYPES = {"AADHAAR", "BIOMETRIC", "PAN", "CARD", "BANK", "PASSPORT", "UPI", "GSTIN", "VOTER"}
+        # Purpose Registry — stored data processed outside its bound purpose.
+        # Alert-only: request still forwards; the SOC remediates (DPDPA §6).
+        observed_for_reuse = req.get("observed_purpose") or purpose_decl or ""
+        reuse_drifts = self.purpose.check_reuse(
+            principal_id=principal_id,
+            findings=findings,
+            observed_purpose=observed_for_reuse,
+            service_id=service_id,
+            service_name=site_name,
+        )
+        for drift in reuse_drifts:
+            violations.append(reuse_violation(drift))
+
+        # API Behavior Verifier — the response / side-effect gate: prove the
+        # downstream API only did what it was called for (no extra output
+        # fields, no raw PII echo, no third-party side effects, no purpose
+        # mismatch declared in its own headers).
+        inc_id = self._nid()
+        behavior = None
+        if req.get("downstream_response") is not None:
+            verdict = verify_behavior(
+                policy=policy,
+                purpose=purpose_decl or (policy or {}).get("declared_purpose") or "",
+                response_payload=req.get("downstream_response"),
+                response_headers=req.get("downstream_headers") or {},
+                outbound_allowlist=(policy or {}).get("outbound_allowlist"),
+            )
+            if not verdict.ok:
+                seen_codes = {v.code for v in violations}
+                for c in verdict.checks:
+                    if c.code not in seen_codes:
+                        violations.append(behavior_violation(c))
+                        seen_codes.add(c.code)
+            # Enforcement ladder: alert (default) → redact leaked response PII
+            # (auto-heal ON or policy redact) → quarantine (policy block).
+            if verdict.quarantined:
+                verdict.action = "QUARANTINED"
+            elif verdict.enforce == "redact" or (not verdict.ok and self.autoheal):
+                r_findings, r_raw = detect(req.get("downstream_response"))
+                if any(c.code == "RESPONSE_PII_LEAK" for c in verdict.checks):
+                    verdict.sanitized_response = sanitize_response(req.get("downstream_response"), r_findings, r_raw)
+                    verdict.action = "REDACTED_RESPONSE"
+            behavior = verdict.to_dict()
+
+        # Temp Data Lifecycle — short-lived data bound to a TTL at collection.
+        # Values already past their TTL (expired / purged) that show up again
+        # are TEMP_DATA_EXPIRED: the data outlived its purpose (DPDPA §8(7)).
+        temp_findings = detect_temp(payload)
+        temp_reused = self.temp.register(
+            principal_id=principal_id,
+            principal_name=pname_early or (principal_id or "Anonymous"),
+            service_id=service_id,
+            service_name=site_name,
+            purpose=purpose_decl or (policy or {}).get("declared_purpose") or "",
+            findings=temp_findings,
+            policy_temp=(policy or {}).get("temp_data"),
+            created_ago_seconds=int(req.get("temp_created_ago_seconds") or 0),
+            incident_id=inc_id,
+            ts=iso(ts),
+        )
+        for f in temp_reused:
+            cfg = resolve_ttl(f.temp_type, (policy or {}).get("temp_data"))
+            violations.append(
+                temp_violation(f, human_ttl(cfg.get("ttl_seconds", 300)), cfg.get("severity") or "HIGH")
+            )
+
+        HEAL_TYPES = {
+            "AADHAAR", "BIOMETRIC", "PAN", "CARD", "BANK", "PASSPORT", "UPI", "GSTIN", "VOTER",
+            "SSN", "ITIN", "NINO", "SIN", "FOREIGN_PASSPORT", "DRIVER_LICENSE", "NATIONAL_ID",
+            "FOREIGN_PHONE",
+        }
         healable = [f for f in findings if f.pii_type in HEAL_TYPES]
         autoheal_hit = bool(self.autoheal and healable)
         healed_payload = copy.deepcopy(payload)
@@ -344,7 +461,7 @@ class SentinelRuntime:
 
         kind = "violation" if violations else "allowed"
         inc = Incident(
-            id=self._nid(),
+            id=inc_id,
             ts=iso(ts),
             service_id=service_id,
             service_name=(svc or {}).get("name") or service_id,
@@ -373,11 +490,48 @@ class SentinelRuntime:
                 site_name,
                 purpose_decl or (policy or {}).get("declared_purpose") or "",
             ),
+            behavior=behavior,
         )
+        if behavior is not None:
+            self.behavior_log.appendleft(
+                {
+                    "ts": inc.ts,
+                    "incident_id": inc.id,
+                    "service_name": inc.service_name,
+                    "endpoint": inc.endpoint,
+                    "purpose": inc.declared_purpose,
+                    "ok": behavior["ok"],
+                    "action": behavior["action"],
+                    "codes": [c["code"] for c in behavior["checks"]],
+                    "checks": len(behavior["checks"]),
+                    "quarantined": behavior["quarantined"],
+                }
+            )
         inc.dpdpa = dpdpa_cards([v.to_dict() for v in violations])
         inc.explanation = explain_incident(inc.to_dict()) if kind == "violation" else "Policy-conformant request. Fast path forwarded without mutation."
 
         pname = next((p["name"] for p in PRINCIPALS if p["id"] == principal_id), principal_id)
+
+        # Purpose Registry: bind each collected identifier to its purpose and
+        # storage destination; log any reuse drift for this request.
+        self.purpose.register(
+            principal_id=principal_id,
+            principal_name=pname or (principal_id or "Anonymous"),
+            findings=findings,
+            purpose=inc.declared_purpose or (policy or {}).get("declared_purpose") or "UNSPECIFIED",
+            service_id=service_id,
+            service_name=inc.service_name,
+            endpoint=endpoint,
+            destination=destination,
+            incident_id=inc.id,
+            ts=inc.ts,
+            drifts=reuse_drifts,
+        )
+        inc.purpose_bindings = self.purpose.bindings_for(
+            principal_id,
+            findings,
+            {self.purpose._key(principal_id, d.sha256) for d in reuse_drifts},
+        )
         hop = service_id
         dest_l = destination.lower()
         if "mixpanel" in dest_l or "analytics" in dest_l:
@@ -660,7 +814,53 @@ class SentinelRuntime:
             "holdings": [h.to_dict() for h in self.holdings.list()],
             "alerts": list(self.principal_alerts)[:20],
             "access_logs": list(self.access_logs)[:40],
+            "purpose": self.purpose.snapshot(),
+            "behavior": self.behavior_snapshot(),
         }
+
+    def purpose_snapshot(self) -> dict[str, Any]:
+        return self.purpose.snapshot()
+
+    def temp_snapshot(self) -> dict[str, Any]:
+        return self.temp.snapshot()
+
+    def temp_purge(self, temp_type: str | None = None) -> dict[str, Any]:
+        out = self.temp.purge_expired(temp_type)
+        self.bus.publish_nowait("temp", self.temp.snapshot())
+        return out
+
+    def temp_verify(self) -> dict[str, Any]:
+        out = self.temp.verify()
+        self.bus.publish_nowait("temp", self.temp.snapshot())
+        return out
+
+    def behavior_snapshot(self) -> dict[str, Any]:
+        """API Behavior Verifier — contracts, recent verdicts, stats."""
+        log = list(self.behavior_log)[:30]
+        stats = {
+            "verified": sum(1 for e in log if e["ok"]),
+            "drifts": sum(1 for e in log if not e["ok"]),
+            "quarantined": sum(1 for e in log if e["quarantined"]),
+            "redacted": sum(1 for e in log if e["action"] == "REDACTED_RESPONSE"),
+        }
+        contracts = []
+        for sid, pol in self.policies.items():
+            if "/" in str(sid):
+                continue  # endpoint alias key — service_id keys only
+            contract = (pol or {}).get("api_contract")
+            if not contract or not sid:
+                continue
+            contracts.append(
+                {
+                    "service_id": sid,
+                    "service_name": pol.get("service_name") or sid,
+                    "endpoint": pol.get("endpoint") or "",
+                    "purpose": pol.get("declared_purpose") or "",
+                    "response_allowed_fields": contract.get("response_allowed_fields") or [],
+                    "behavior_enforce": contract.get("behavior_enforce") or "alert",
+                }
+            )
+        return {"log": log, "stats": stats, "contracts": contracts}
 
     def gate_check(self, service_id: str, fields: list[str], principal_id: str | None = None) -> dict[str, Any]:
         catalog = next((s for s in SITE_CATALOG if s["id"] == service_id), None)
@@ -770,13 +970,18 @@ class SentinelRuntime:
         self.chat.clear()
         self.principal_alerts.clear()
         self.access_logs.clear()
+        self.behavior_log.clear()
         self.holdings = HoldingsLedger()
+        self.purpose = PurposeLedger()
+        self.temp = TempLedger()
         self.graph = LineageGraph()
         self.kms = KeyManagementService()
         self._seq = 0
         self._seed_vault()
         self._seed_consent()
         self._seed_holdings()
+        self._seed_purpose()
+        self._seed_temp()
         self._seed_history()
         self.bus.publish_nowait("reset", {"ok": True})
         self.bus.publish_nowait("posture", self.posture())

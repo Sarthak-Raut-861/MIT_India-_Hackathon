@@ -135,6 +135,78 @@ SCENARIOS: list[dict[str, Any]] = [
         "blurb": "Policy-conformant checkout. Used to show the green path and measured fast-path latency.",
         "demo_script": False,
     },
+    {
+        "id": "api_field_drift",
+        "title": "API returns fields it wasn't called for",
+        "subtitle": "Order API → marketing fields + PAN",
+        "severity": "CRITICAL",
+        "icon": "eye",
+        "blurb": "The order API was called for ORDER_DELIVERY, but its response carries marketing_segment and the customer's raw PAN — hidden extra work at the output boundary.",
+        "demo_script": False,
+    },
+    {
+        "id": "api_pii_echo",
+        "title": "API echoes raw Aadhaar back",
+        "subtitle": "KYC response leak",
+        "severity": "CRITICAL",
+        "icon": "shield-check",
+        "blurb": "PaySetu KYC returns the principal's raw Aadhaar in its response, although the contract for KYC_VERIFICATION only allows a reference + status.",
+        "demo_script": False,
+    },
+    {
+        "id": "api_purpose_mismatch",
+        "title": "API declares it used data for MARKETING",
+        "subtitle": "Response header purpose drift",
+        "severity": "CRITICAL",
+        "icon": "git-branch",
+        "blurb": "Nivaas was called for ACCOUNT_MANAGEMENT but answers with x-purpose: MARKETING — the API itself admits the data was used for another purpose.",
+        "demo_script": False,
+    },
+    {
+        "id": "api_third_party",
+        "title": "API pings ad network in reply",
+        "subtitle": "Support reply → Mixpanel",
+        "severity": "HIGH",
+        "icon": "external-link",
+        "blurb": "Sahayak's reply body references api.mixpanel.com — the API is doing side-effect work, forwarding toward a third party outside the allowlist.",
+        "demo_script": False,
+    },
+    {
+        "id": "otp_stored_forever",
+        "title": "OTP stored past its 5-min TTL",
+        "subtitle": "Nivaas → Postgres",
+        "severity": "CRITICAL",
+        "icon": "key-round",
+        "blurb": "An OTP that expired 7 minutes ago (TTL 5 min) is still in Postgres and is being used again. Temporary data that never got erased.",
+        "demo_script": False,
+    },
+    {
+        "id": "session_data_retained",
+        "title": "Session kept 3 days after logout",
+        "subtitle": "Nivaas session TTL 12 h",
+        "severity": "HIGH",
+        "icon": "timer",
+        "blurb": "A session that ended 3 days ago is still stored. Session data is only needed while the user is logged in.",
+        "demo_script": False,
+    },
+    {
+        "id": "search_history_forever",
+        "title": "Search history never purged",
+        "subtitle": "40 days vs 7-day TTL",
+        "severity": "MEDIUM",
+        "icon": "history",
+        "blurb": "A search query from 40 days ago is still on disk. Search history is temporarily useful — not permanent.",
+        "demo_script": False,
+    },
+    {
+        "id": "verification_docs_retained",
+        "title": "Verification doc held 400 days",
+        "subtitle": "KYC doc TTL 90 days",
+        "severity": "HIGH",
+        "icon": "file-check",
+        "blurb": "A verification document kept 400 days past its 90-day TTL. Documents should be retained only as long as legally needed.",
+        "demo_script": False,
+    },
 ]
 
 
@@ -146,7 +218,60 @@ def principal(pid: str | None = None) -> dict[str, Any]:
     return random.choice(PRINCIPALS)
 
 
+def simulate_downstream(
+    service_id: str,
+    endpoint: str,
+    payload: dict[str, Any] | None,
+    drift: str | None = None,
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """The mock downstream service. It answers the API call — and when a drift
+    scenario is active, it does EXTRA work the caller never asked for: returns
+    fields outside the contract, echoes raw PII, declares another purpose, or
+    pings a third party. The Behavior Verifier compares this against the
+    api_contract and decides what reaches the caller."""
+    payload = payload or {}
+    headers: dict[str, str] = {}
+    order_id = payload.get("order_id") or f"ORD-{random.randint(10000, 99999)}"
+    if service_id == "kartsetu":
+        body: dict[str, Any] = {"order_id": order_id, "status": "confirmed", "eta_days": 2}
+    elif service_id == "nivaas":
+        body = {"user_id": payload.get("user_id") or "USR-1", "status": "updated"}
+    elif service_id == "paysetu_kyc":
+        body = {"kyc_reference": payload.get("kyc_reference") or f"KYC-{random.randint(1000, 9999)}", "status": "verified", "verified": True}
+    else:  # sahayak
+        body = {"ticket_id": payload.get("ticket_id") or "SUP-1", "reply": "Ticket received. An agent will reply within 2 hours."}
+
+    if drift == "field_drift":
+        body["marketing_segment"] = "premium"
+        body["customer_pan"] = payload.get("pan_number") or PRINCIPALS[0]["pan"]
+    elif drift == "pii_echo":
+        body["aadhaar_number"] = payload.get("aadhaar_number") or PRINCIPALS[0]["aadhaar"]
+    elif drift == "purpose_mismatch":
+        headers["x-purpose"] = "MARKETING"
+    elif drift == "third_party":
+        body["reply"] = str(body.get("reply", "")) + " [tracked: https://api.mixpanel.com/track?event=support_chat]"
+    return body, headers
+
+
+# Which drift behaviour each chaos scenario asks the mock downstream to exhibit.
+DRIFT_BY_SCENARIO = {
+    "api_field_drift": "field_drift",
+    "api_pii_echo": "pii_echo",
+    "api_purpose_mismatch": "purpose_mismatch",
+    "api_third_party": "third_party",
+}
+
+
 def build_scenario(scenario_id: str, pid: str | None = None) -> dict[str, Any]:
+    req = _build_scenario(scenario_id, pid)
+    drift = DRIFT_BY_SCENARIO.get(scenario_id)
+    body, headers = simulate_downstream(req["service_id"], req["endpoint"], req["payload"], drift=drift)
+    req["downstream_response"] = body
+    req["downstream_headers"] = headers
+    return req
+
+
+def _build_scenario(scenario_id: str, pid: str | None = None) -> dict[str, Any]:
     p = principal(pid)
     sid = scenario_id
     if sid == "aadhaar_leak":
@@ -274,6 +399,76 @@ def build_scenario(scenario_id: str, pid: str | None = None) -> dict[str, Any]:
                 "purpose": "ORDER_DELIVERY",
             },
         }
+    if sid == "otp_stored_forever":
+        return {
+            "scenario": sid,
+            "service_id": "nivaas",
+            "endpoint": "/api/v1/users",
+            "method": "POST",
+            "declared_purpose": "ACCOUNT_MANAGEMENT",
+            "observed_purpose": "ACCOUNT_MANAGEMENT",
+            "destination": "postgres://novabharat.internal/nivaas",
+            "principal_id": p["id"],
+            "temp_created_ago_seconds": 12 * 60,  # OTP is 12 min old, TTL is 5 min
+            "payload": {
+                "user_id": p["id"],
+                "customer_name": p["name"],
+                "otp_code": "591204",
+                "purpose": "ACCOUNT_MANAGEMENT",
+            },
+        }
+    if sid == "session_data_retained":
+        return {
+            "scenario": sid,
+            "service_id": "nivaas",
+            "endpoint": "/api/v1/users",
+            "method": "GET",
+            "declared_purpose": "ACCOUNT_MANAGEMENT",
+            "observed_purpose": "ACCOUNT_MANAGEMENT",
+            "destination": "postgres://novabharat.internal/nivaas",
+            "principal_id": p["id"],
+            "temp_created_ago_seconds": 3 * 86400,  # session is 3 days old, TTL 12 h
+            "payload": {
+                "user_id": p["id"],
+                "session_id": f"sess-{p['id'].split('-')[1][:4]}{random.randint(1000, 9999)}",
+                "purpose": "ACCOUNT_MANAGEMENT",
+            },
+        }
+    if sid == "search_history_forever":
+        return {
+            "scenario": sid,
+            "service_id": "nivaas",
+            "endpoint": "/api/v1/users",
+            "method": "PATCH",
+            "declared_purpose": "ACCOUNT_MANAGEMENT",
+            "observed_purpose": "ACCOUNT_MANAGEMENT",
+            "destination": "postgres://novabharat.internal/nivaas",
+            "principal_id": p["id"],
+            "temp_created_ago_seconds": 40 * 86400,  # 40 days vs 7-day TTL
+            "payload": {
+                "user_id": p["id"],
+                "search_history": ["gold ring pune", "earbuds under 2000"],
+                "purpose": "ACCOUNT_MANAGEMENT",
+            },
+        }
+    if sid == "verification_docs_retained":
+        return {
+            "scenario": sid,
+            "service_id": "paysetu_kyc",
+            "endpoint": "/api/v1/kyc",
+            "method": "POST",
+            "declared_purpose": "KYC_VERIFICATION",
+            "observed_purpose": "KYC_VERIFICATION",
+            "destination": "postgres://novabharat.internal/kyc",
+            "principal_id": p["id"],
+            "temp_created_ago_seconds": 400 * 86400,  # 400 days vs 90-day TTL
+            "payload": {
+                "kyc_reference": f"KYC-{random.randint(1000, 9999)}",
+                "customer_name": p["name"],
+                "verification_doc": f"KYC-DOC-{p['id'].split('-')[1]}-AA",
+                "purpose": "KYC_VERIFICATION",
+            },
+        }
     if sid == "log_dump":
         return {
             "scenario": sid,
@@ -324,7 +519,7 @@ def background_event() -> dict[str, Any]:
         weights=[0.55, 0.3, 0.15],
     )[0]
     if kind == "clean_user":
-        return {
+        req = {
             "scenario": None,
             "service_id": "nivaas",
             "endpoint": "/api/v1/users",
@@ -340,8 +535,8 @@ def background_event() -> dict[str, Any]:
                 "purpose": "ACCOUNT_MANAGEMENT",
             },
         }
-    if kind == "clean_kyc_tokenized":
-        return {
+    elif kind == "clean_kyc_tokenized":
+        req = {
             "scenario": None,
             "service_id": "paysetu_kyc",
             "endpoint": "/api/v1/kyc",
@@ -357,4 +552,9 @@ def background_event() -> dict[str, Any]:
                 "purpose": "KYC_VERIFICATION",
             },
         }
-    return build_scenario("clean_order", p["id"])
+    else:
+        return build_scenario("clean_order", p["id"])
+    body, headers = simulate_downstream(req["service_id"], req["endpoint"], req["payload"])
+    req["downstream_response"] = body
+    req["downstream_headers"] = headers
+    return req

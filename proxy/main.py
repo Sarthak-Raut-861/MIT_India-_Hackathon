@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from data_simulators.chaos_generator import PRINCIPALS, SCENARIOS
+from data_simulators.chaos_generator import PRINCIPALS, SCENARIOS, simulate_downstream
 from engine.need_gate import SITE_CATALOG
 from engine.policy_evaluator import load_policies
 from engine.state import get_runtime, init_runtime
@@ -303,6 +303,36 @@ def gate_check(body: GateBody):
     return rt.gate_check(body.service_id, body.fields, body.principal_id)
 
 
+@app.get("/api/purpose")
+def purpose_get():
+    """Purpose Registry — collected PII bound to purpose + storage, reuse drift log."""
+    return get_runtime().purpose_snapshot()
+
+
+@app.get("/api/behavior")
+def behavior_get():
+    """API Behavior Verifier — contracts, latest verdicts, stats."""
+    return get_runtime().behavior_snapshot()
+
+
+@app.get("/api/temp")
+def temp_get():
+    """Temp Data Lifecycle — short-lived data bound to TTLs, proofs of purge."""
+    return get_runtime().temp_snapshot()
+
+
+@app.post("/api/temp/purge")
+def temp_purge(body: dict[str, Any] | None = None):
+    """Purge all expired short-lived data now (SOC action)."""
+    return get_runtime().temp_purge((body or {}).get("temp_type"))
+
+
+@app.post("/api/temp/verify")
+def temp_verify():
+    """Prove no short-lived data outlived its TTL."""
+    return get_runtime().temp_verify()
+
+
 @app.get("/api/sweep")
 def sweep_get(principal_id: str | None = None, needless_only: bool = False):
     rt = get_runtime()
@@ -311,6 +341,8 @@ def sweep_get(principal_id: str | None = None, needless_only: bool = False):
         "summary": rt.holdings.summary(),
         "holdings": [h.to_dict() for h in rows],
         "alerts": list(rt.principal_alerts)[:20],
+        "access_logs": list(rt.access_logs)[:40],
+        "purpose": rt.purpose.snapshot(),
     }
 
 
@@ -365,6 +397,10 @@ async def proxy_entry(service_id: str, path: str, request: Request):
     endpoint = "/" + path if not path.startswith("/") else path
     if not endpoint.startswith("/api"):
         endpoint = "/api/" + path
+    # Mock downstream answers the call; a drift hint (X-Behavior-Drift header)
+    # makes it do extra work so the Behavior Verifier can prove it live.
+    drift_hint = headers.get("x-behavior-drift")
+    response_body, response_headers = simulate_downstream(service_id, endpoint, payload, drift=drift_hint)
     result = inspect_request(
         service_id=service_id,
         endpoint=endpoint,
@@ -373,15 +409,44 @@ async def proxy_entry(service_id: str, path: str, request: Request):
         headers=headers,
         destination=headers.get("x-destination", ""),
         principal_id=headers.get("x-principal-id", ""),
+        downstream_response=response_body,
+        downstream_headers=response_headers,
     )
     fwd = result["forward_payload"]
+    behavior = result["behavior"] or {}
+    if behavior.get("quarantined"):
+        # Policy block mode: the drifting response never reaches the caller.
+        return JSONResponse(
+            {
+                "error": "RESPONSE_QUARANTINED",
+                "detail": "The API's response was quarantined by DataSentinel — it did work "
+                "outside the purpose it was called for. See incident for checks.",
+                "sentinel": {
+                    "event_id": result["event_id"],
+                    "action": "QUARANTINED",
+                    "checks": [c["code"] for c in behavior.get("checks", [])],
+                },
+            },
+            status_code=403,
+            headers=result["headers"],
+        )
     return JSONResponse(
         {
-            "downstream": {"ok": True, "service": service_id, "accepted": fwd},
+            "downstream": {
+                "ok": True,
+                "service": service_id,
+                "accepted": fwd,
+                "response": result["forward_response"] if result["forward_response"] is not None else response_body,
+            },
             "sentinel": {
                 "event_id": result["event_id"],
                 "healed": result["healed"],
                 "latency_us": result["latency_us"],
+                "behavior": {
+                    "verified": bool(behavior.get("checks")) is False,
+                    "action": behavior.get("action") or "VERIFIED",
+                    "checks": [c["code"] for c in behavior.get("checks", [])],
+                },
             },
         },
         headers=result["headers"],

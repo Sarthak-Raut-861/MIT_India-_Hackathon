@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { Area, AreaChart, ResponsiveContainer, YAxis } from "recharts";
+import { Shield, ShieldOff } from "lucide-react";
 import { ChaosPanel } from "@/components/ChaosPanel";
 import { CopilotChat } from "@/components/CopilotChat";
 import { EventTicker } from "@/components/EventTicker";
@@ -17,7 +18,7 @@ const LineageGraph = dynamic(
 );
 
 export default function MacroPage() {
-  const { posture, autoheal } = useSentinel();
+  const { posture, autoheal, setAutoheal } = useSentinel();
   const hist = posture?.history || [];
   return (
     <div className="grid min-h-full grid-cols-12 gap-3 pb-8">
@@ -46,6 +47,18 @@ export default function MacroPage() {
           <Stat label="Healed" value={String(posture?.healed_incidents ?? 0)} />
           <Stat label="Avg fast-path" value={us(posture?.avg_latency_us || 0)} />
         </div>
+        <button
+          onClick={() => setAutoheal(!autoheal)}
+          className="mt-3 flex w-full items-center justify-center gap-2 border px-3 py-2.5 font-mono text-[12px] tracking-[0.18em] transition"
+          style={
+            autoheal
+              ? { borderColor: "#00f5d4", background: "rgba(0,245,212,0.1)", color: "#00f5d4" }
+              : { borderColor: "#ff2d55", background: "rgba(255,45,85,0.1)", color: "#ff2d55" }
+          }
+        >
+          {autoheal ? <Shield size={14} /> : <ShieldOff size={14} />}
+          {autoheal ? "AUTO-HEAL ARMED — redacting PII in flight" : "ARM AUTO-HEAL"}
+        </button>
         <p className="mt-3 text-[11px] leading-relaxed text-mute">
           Posture is 100 minus a weighted blend of open-incident risk. Exposure maps the worst open
           score onto DPDPA penalty bands, up to ₹250 Cr under Section 8(5).
@@ -68,11 +81,6 @@ export default function MacroPage() {
         kicker="Chaos"
         title="Inject a leak"
         className="col-span-12 lg:col-span-3"
-        right={
-          <a href="/demo" className="kicker text-teal">
-            LIVE DEMO →
-          </a>
-        }
       >
         <ChaosPanel />
       </HudPanel>

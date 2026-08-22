@@ -20,11 +20,26 @@ data_minimization:
     - purpose
     - kyc_reference
     - principal_id
+    # Foreign data principals carry no Aadhaar/PAN — passport / national ID
+    # are the legitimate alternative identifiers for KYC.
+    - passport_number
+    - national_id
+    - national_id_number
+    - foreign_phone
+    - foreign_phone_number
   restricted_fields:
     - selfie_hash
   blocked_fields:
     - marketing_segment
     - advertising_id
+    - ssn
+    - ssn_number
+    - itin
+    - nino
+    - sin
+    - sin_number
+    - driver_license
+    - driver_license_number
 
 retention_policy:
   max_retention_days: 180
@@ -33,3 +48,16 @@ retention_policy:
 outbound_allowlist:
   - novabharat.internal
   - kyc.novabharat.internal
+
+api_contract:
+  response_allowed_fields:
+    - kyc_reference
+    - status
+    - verified
+    - token
+  behavior_enforce: alert   # alert | redact | block
+
+# Short-lived data TTLs for this service.
+temp_data:
+  otp: { ttl_minutes: 5, auto_delete: true }
+  verification_doc: { ttl_days: 90, auto_delete: true }

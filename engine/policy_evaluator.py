@@ -17,6 +17,36 @@ DPDPA = {
         "Consent & Purpose Limitation",
         "Personal data may be processed only for the purpose specified in the notice / consent. Using KYC identifiers for marketing, fulfilment or model-training is purpose drift.",
     ),
+    "PURPOSE_REUSE": (
+        "Section 6 read with Section 8(7)",
+        "Purpose Limitation at Storage/Use",
+        "Stored personal data is being processed for a purpose other than the one it was collected under, without fresh notice and consent. Every later use of stored data must stay within its bound purpose.",
+    ),
+    "RESPONSE_FIELD_DRIFT": (
+        "Section 6",
+        "Purpose Limitation at Output",
+        "The API returned fields that are not part of its contract for the declared purpose. Returning data nobody called for is processing beyond the specified purpose.",
+    ),
+    "RESPONSE_PII_LEAK": (
+        "Section 8(5)",
+        "Security Safeguards",
+        "Raw confidential identifiers were returned in the API response although the declared purpose does not entitle the API to disclose them.",
+    ),
+    "PURPOSE_MISMATCH_RESPONSE": (
+        "Section 6",
+        "Consent & Purpose Limitation",
+        "The downstream API declared, in its own response, that it processed the data for a purpose different from the one it was called for.",
+    ),
+    "UNEXPECTED_THIRD_PARTY": (
+        "Section 8(5)",
+        "Security Safeguards / Breach",
+        "The API response references a host outside the outbound allowlist — an unauthorised third-party side effect.",
+    ),
+    "TEMP_DATA_EXPIRED": (
+        "Section 8(7)",
+        "Erasure / Retention Limit",
+        "Short-lived data (OTP, reset token, session, temporary location, cart, verification doc) must be erased once its purpose is served. An expired value is still stored and being processed — it outlived its purpose.",
+    ),
     "BLOCKED_FIELD": (
         "Section 6 read with Section 8",
         "Data Minimisation",
@@ -80,6 +110,41 @@ def _v(code: str, title: str, detail: str, severity: str) -> Violation:
     )
 
 
+def reuse_violation(drift: Any) -> Violation:
+    """PURPOSE_REUSE — stored data processed outside its bound purpose."""
+    return _v(
+        "PURPOSE_REUSE",
+        f"Stored {drift.pii_type} reused: {drift.bound_purpose} → {drift.observed_purpose}",
+        f"{drift.pii_type} (principal {drift.principal_id}) was collected on "
+        f"{drift.collected_via} for {drift.bound_purpose} at {drift.collected_at} and stored at "
+        f"{drift.stored_at}. It is now being processed for {drift.observed_purpose} on "
+        f"{drift.service_name} — outside the purpose it was collected under.",
+        "CRITICAL",
+    )
+
+
+def behavior_violation(check: Any) -> Violation:
+    """Map an API Behavior Verifier check onto a DPDPA violation."""
+    return _v(
+        check.code,
+        check.title,
+        check.detail,
+        check.severity,
+    )
+
+
+def temp_violation(finding: Any, ttl_human: str, severity: str) -> Violation:
+    """TEMP_DATA_EXPIRED — expired short-lived data still in storage / reuse."""
+    return _v(
+        "TEMP_DATA_EXPIRED",
+        f"Expired {finding.temp_type} still stored and reused",
+        f"{finding.temp_type} ({finding.display}) was bound to a {ttl_human} TTL at collection. "
+        f"Its purpose is served — it should have been erased under Section 8(7), but the value "
+        f"is still present and is being processed again (field {finding.field_path}).",
+        severity,
+    )
+
+
 def _payload_keys(payload: Any) -> set[str]:
     if not isinstance(payload, dict):
         return set()
@@ -134,7 +199,26 @@ def evaluate(
                     "BLOCKED_FIELD",
                     f"Blocked field '{b}' present on {policy.get('endpoint')}",
                     f"Policy for {policy.get('service_name')} forbids '{b}' on this endpoint under purpose {policy.get('declared_purpose')}.",
-                    "CRITICAL" if b in {"aadhaar", "aadhaar_number", "pan", "pan_number", "biometric_data", "face_embedding"} else "HIGH",
+                    "CRITICAL"
+                    if b
+                    in {
+                        "aadhaar",
+                        "aadhaar_number",
+                        "pan",
+                        "pan_number",
+                        "biometric_data",
+                        "face_embedding",
+                        "ssn",
+                        "ssn_number",
+                        "itin",
+                        "nino",
+                        "sin",
+                        "sin_number",
+                        "national_id",
+                        "foreign_passport",
+                        "passport_number",
+                    }
+                    else "HIGH",
                 )
             )
 
@@ -200,7 +284,7 @@ def evaluate(
     def _leaf(path: str) -> str:
         return path.split(".")[-1].split("[")[0].lower()
 
-    HIGH_RISK = {"AADHAAR", "BIOMETRIC", "PAN", "CARD", "BANK", "PASSPORT", "VOTER"}
+    HIGH_RISK = {"AADHAAR", "BIOMETRIC", "PAN", "CARD", "BANK", "PASSPORT", "VOTER", "SSN", "ITIN", "NINO", "SIN", "FOREIGN_PASSPORT", "DRIVER_LICENSE", "NATIONAL_ID"}
 
     if findings and allowed:
         sensitive = {f.pii_type for f in findings}
@@ -222,7 +306,7 @@ def evaluate(
     ]
     if unjustified and not violations:
         top = max(unjustified, key=lambda f: {"AADHAAR": 5, "BIOMETRIC": 5, "PAN": 4}.get(f.pii_type, 1))
-        sev = "CRITICAL" if top.pii_type in {"AADHAAR", "BIOMETRIC", "PAN"} else "HIGH"
+        sev = "CRITICAL" if top.pii_type in {"AADHAAR", "BIOMETRIC", "PAN", "SSN", "ITIN", "NINO", "SIN", "FOREIGN_PASSPORT"} else "HIGH"
         violations.append(
             _v(
                 "UNMASKED_SENSITIVE",
