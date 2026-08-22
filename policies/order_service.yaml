@@ -1,0 +1,68 @@
+service_id: kartsetu
+service_name: KartSetu OrderService
+endpoint: /api/v1/order
+declared_purpose: ORDER_DELIVERY
+dpdpa_section_mapping: Section_6_Purpose_Limitation
+downstream: postgres://novabharat.internal/kartsetu
+lineage:
+  - client
+  - proxy
+  - kartsetu
+  - pg
+
+data_minimization:
+  allowed_fields:
+    - customer_name
+    - delivery_address
+    - phone_number
+    - order_id
+    - sku
+    - purpose
+  restricted_fields:
+    - email_address
+  blocked_fields:
+    - aadhaar_number
+    - aadhaar
+    - pan_number
+    - pan
+    - biometric_data
+    - face_embedding
+    - bank_account
+    # Foreign identifiers — blocked on Indian order fulfilment.
+    - passport_number
+    - ssn
+    - ssn_number
+    - itin
+    - nino
+    - sin
+    - sin_number
+    - national_id
+    - national_id_number
+    - driver_license
+    - driver_license_number
+    - foreign_phone
+    - foreign_phone_number
+
+retention_policy:
+  max_retention_days: 30
+  auto_delete_on_expiry: true
+
+outbound_allowlist:
+  - novabharat.internal
+  - kartsetu.novabharat.internal
+
+# What the API is ALLOWED to do when called for ORDER_DELIVERY — the Behavior
+# Verifier compares the actual response against this contract.
+api_contract:
+  response_allowed_fields:
+    - order_id
+    - sku
+    - status
+    - eta_days
+  behavior_enforce: alert   # alert | redact | block
+
+# Short-lived data TTLs for this service.
+temp_data:
+  otp: { ttl_minutes: 5, auto_delete: true }
+  cart: { ttl_days: 30, auto_delete: true }
+  temp_location: { ttl_minutes: 60, auto_delete: true }

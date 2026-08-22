@@ -1,0 +1,65 @@
+service_id: sahayak
+service_name: Sahayak SupportBot
+endpoint: /api/v1/copilot
+declared_purpose: CUSTOMER_SUPPORT
+dpdpa_section_mapping: Section_8_Security_Safeguards
+downstream: https://api.openai.com/v1/chat/completions
+lineage:
+  - client
+  - proxy
+  - sahayak
+  - llm
+
+data_minimization:
+  allowed_fields:
+    - ticket_id
+    - message
+    - purpose
+    - customer_name
+  restricted_fields:
+    - email_address
+  blocked_fields:
+    - aadhaar_number
+    - aadhaar
+    - pan_number
+    - pan
+    - biometric_data
+    - face_embedding
+    - phone_number
+    - upi_id
+    - bank_account
+    # Foreign identifiers — the support bot must not ingest them either.
+    - passport_number
+    - ssn
+    - ssn_number
+    - itin
+    - nino
+    - sin
+    - sin_number
+    - national_id
+    - national_id_number
+    - driver_license
+    - driver_license_number
+    - foreign_phone
+    - foreign_phone_number
+
+retention_policy:
+  max_retention_days: 14
+  auto_delete_on_expiry: true
+
+outbound_allowlist:
+  - sahayak.novabharat.internal
+  - novabharat.internal
+
+api_contract:
+  response_allowed_fields:
+    - ticket_id
+    - reply
+  behavior_enforce: alert   # alert | redact | block
+
+shadow_ai: true
+
+# Short-lived data TTLs for this service.
+temp_data:
+  session: { ttl_hours: 24, auto_delete: true }
+  reset_token: { ttl_minutes: 15, auto_delete: true }
