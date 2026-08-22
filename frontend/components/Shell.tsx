@@ -51,7 +51,7 @@ function TopBar() {
         <Image src="/logo.png" alt="DataSentinel" width={36} height={36} className="h-9 w-9 object-contain" unoptimized />
         <div>
           <div className="text-sm font-semibold tracking-[0.18em]">DATASENTINEL</div>
-          <div className="kicker">NovaBharat Digital · DPDPA 2023</div>
+          <div className="kicker">NovaBharat Digital</div>
         </div>
       </div>
       <nav className="ml-3 flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
